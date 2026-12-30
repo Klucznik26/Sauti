@@ -1959,3 +1959,31 @@ VCB11 i długości ramki. Trzy AU z mieszanymi pasmami widma i PNS dają
 identyczne PCM oraz stan generatora szumu z RVLC i bez RVLC. Uszkodzenie
 końcowej energii szumu jest odrzucane bez zmiany stanu i PCM. Test
 wewnętrzny z ASan i UBSan nie potwierdza niezależnie syntezy PNS.
+
+### AOT 20 • HCR w warstwie podstawowej, 2026-12-30
+
+Dodano odczyt spectralDataResilienceFlag z epConfig 0 oraz dekodowanie
+widma HCR. Dekoder tworzy listę słów według priorytetów książek,
+wyznacza segmenty, odwraca kierunek odczytu kolejnych zestawów i zbiera
+prefiksy słów podzielonych między segmenty. Sprawdza wykorzystanie
+bitów i długość najdłuższego słowa. Nagłówek HCR wypada po informacji
+bocznej RVLC, przed różnicami RVLC i filtrami TNS. Wewnętrzny typ
+SautiAacErScalableConfig ma dodatkowe pole hcr. Wymaga rekompilacji
+bezpośrednich klientów tego nagłówka. ABI MaktabaSauti pozostaje bez zmian.
+
+- Test z FDK obejmuje 864 konfiguracje w każdej kompilacji. Nowe path=11–14
+  obejmują HCR z czterema kombinacjami RVLC i VCB11. Path=15 zawiera
+  cztery słowa książki 1 w segmentach 11 i 13 bitów, trzecie słowo
+  przechodzi między segmentami. Łącznie 280 nowych prób i 4 999 680
+  ramek PCM na kompilację, minimum 71,79 dB i maksimum 2,3396 S16.
+- Test rdzenia sprawdza identyczne PCM ze zwykłym kodowaniem oraz
+  odrzucenie 20 pojedynczych zmian bitów nagłówka i każdego skrócenia
+  badanego AU bez zmiany stanu i PCM. Rdzeń i adapter natywny przeszły
+  ASan i UBSan bez LSan.
+- Oba adaptery przeszły po 252 próby MP4/fMP4. Odtwarzacz SDL przeszedł
+  72 próby. To AOT 6 oraz osiem kombinacji flag AOT 20. Kontenery
+  zawierają proste segmenty HCR, przypadek podzielony sprawdzono w AU.
+
+Pozostają niezależne próby dla mieszanych priorytetów książek, trudniejszych
+podziałów i przeplotu krótkich okien. Wektory są syntetyczne. Uszkodzone
+segmenty są odrzucane bez próby naprawy. Odbiór całego AOT 20 nadal otwarty.

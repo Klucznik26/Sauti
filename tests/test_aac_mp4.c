@@ -47,7 +47,7 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
     uint8_t repacked[6*24]={0};
     unsigned original_size=sp.sc_size;
     sp.sc_er=er!=0;
-    sp.sc_vcb11=er==2 || er==4; sp.sc_rvlc=er>=3;
+    sp.sc_vcb11=er && !(er&1); sp.sc_rvlc=er && ((er-1)&2); sp.sc_hcr=er>=5;
     if(er){
         sp.sc_size=er_units(&sp,repacked,iso>=0);
         sp.sc_au=repacked;
@@ -155,7 +155,7 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
         while(i+6<=f.n && !(f.b[i]==5 && f.b[i+1]==4 && (f.b[i+2]>>3)==20))i++;
         assert(i+6<=f.n);
         for(unsigned bit=16;bit<32;bit++){
-            if(bit==19 || bit==20)continue; /* VCB11 and RVLC */
+            if(bit>=19 && bit<=21)continue; /* VCB11, RVLC, HCR */
             uint8_t *byte=f.b+i+2+bit/8;
             *byte^=(uint8_t)(128u>>(bit%8));
             SautiAacMp4Info rejected;
@@ -189,10 +189,10 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
         p.io.close(p.io.user);
 #endif
     }
-    printf("PASS %sScalable MP4 %u channels %u samples per AU, mode %u, ISO case %d, PCM and seek\n",er==4?"RVLC VCB11 ER ":er==3?"RVLC ER ":er==2?"VCB11 ER ":er?"ER ":"",channels,n,mode,iso);
+    printf("PASS %sScalable MP4 %u channels %u samples per AU, mode %u, ISO case %d, PCM and seek\n",sc_name(er),channels,n,mode,iso);
 }
 int main(void){
-    for(unsigned er=0;er<5;er++){
+    for(unsigned er=0;er<9;er++){
         for(unsigned ch=1;ch<=2;ch++)for(unsigned flag=0;flag<=1;flag++)
             for(unsigned mode=0;mode<4;mode++)scalable_mp4(ch,flag,mode,-1,er);
         for(int iso=0;iso<3;iso++)for(unsigned mode=0;mode<4;mode++)

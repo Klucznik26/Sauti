@@ -15222,7 +15222,40 @@ static void er_rvlc_noise(void){
     puts("PASS ER RVLC PNS: level endpoints, PCM, seed and rollback");
 }
 
+static void er_hcr_split(void){
+    const uint8_t asc[]={0xa2,0x09,4,0};
+    SautiAacErScalableConfig cfg;
+    assert(sauti_aac_scalable_er_config(asc,sizeof asc,&cfg,NULL)==1 && cfg.hcr);
+    SautiAacScalableState st,ref,saved;
+    assert(sauti_aac_scalable_init(&st,1,4,0));
+    assert(sauti_aac_scalable_init(&ref,1,4,0));
+    float pcm[1024],expected[1024];
+    Bits b={0};
+    window_bits(&b,0,4,0);
+    put(&b,2,0);put(&b,8,165);put(&b,4,1);put(&b,5,4);put(&b,4,0);
+    Bits plain=b;
+    codeword(&plain,1,40);codeword(&plain,1,40);
+    codeword(&plain,1,0);codeword(&plain,1,0);
+    size_t header=b.bits;
+    put(&b,14,24);put(&b,6,11);
+    put(&b,11,255);put(&b,13,255);
+    assert(sauti_aac_scalable_er_decode(&ref,plain.bytes,nbytes(&plain),&cfg.base,expected,NULL)==1);
+    assert(sauti_aac_scalable_er_frame(&st,b.bytes,nbytes(&b),&cfg,pcm,NULL)==1);
+    assert(any_nonzero(pcm,1024) && !memcmp(pcm,expected,sizeof pcm));
+    memcpy(&saved,&st,sizeof saved);
+    for(size_t i=0;i<20+nbytes(&b);i++){
+        Bits bad=b;
+        size_t len=nbytes(&b);
+        if(i<20)bad.bytes[(header+i)/8]^=128u>>((header+i)%8);
+        else len=i-20;
+        assert(sauti_aac_scalable_er_frame(&st,bad.bytes,len,&cfg,pcm,NULL)!=1);
+        assert(!memcmp(&saved,&st,sizeof st) && !memcmp(pcm,expected,sizeof pcm));
+    }
+    puts("PASS ER HCR split word, PCM, invalid lengths and atomic truncation");
+}
+
 int main(void) {
+    er_hcr_split();
     er_rvlc_noise();
     er_rvlc_errors();
     er_vcb11_limits();

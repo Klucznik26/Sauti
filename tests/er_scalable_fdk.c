@@ -18,16 +18,18 @@ static void put(Writer *w,unsigned n,unsigned value){
 static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigned path){
     unsigned channels=mode?2:1, n=small?960:1024;
     UCHAR asc[]={160u+(rate>>1),((rate&1)<<7)|(channels<<3)|(small<<2)|1,0,0};
-    unsigned resilient=(path==3 || path==4 || path==6 || path==8 || path==10);
-    unsigned rvlc=path>=5 && path<=8;
-    if(resilient)asc[2]=0x10;
+    unsigned hcr=path>=11;
+    unsigned resilient=(path==3 || path==4 || path==6 || path==8 || path==10 || path==12 || path==14);
+    unsigned rvlc=(path>=5 && path<=8) || path==13 || path==14;
+    if(hcr)asc[2]|=4;
+    if(resilient)asc[2]|=0x10;
     if(rvlc)asc[2]|=8;
     UCHAR *ptr=asc;
     UINT len=sizeof asc;
     SautiAacScalableState st;
     SautiAacErScalableConfig cfg;
     assert(sauti_aac_scalable_er_config(asc,len,&cfg,NULL)==1);
-    assert(cfg.vcb11==resilient && cfg.rvlc==rvlc);
+    assert(cfg.vcb11==resilient && cfg.rvlc==rvlc && cfg.hcr==hcr);
     assert(sauti_aac_scalable_init(&st,channels,rate,0));
     HANDLE_AACDECODER dec=aacDecoder_Open(TT_MP4_RAW,1);
     assert(dec);
@@ -44,9 +46,9 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         if(path==1)seq=sequences[frame];
         if(path==2)seq=frame==1?1:frame>=2 && frame<130?2:frame==130?3:0;
         if(path==4)seq=frame==0?1:frame<16?2:3;
-        if(path>=5)seq=frame==13?1:frame==14 || frame==15?2:frame==16?3:0;
+        if(path>=5 && path!=15)seq=frame==13?1:frame==14 || frame==15?2:frame==16?3:0;
         unsigned short_win=seq==2;
-        unsigned bands=(path==2 && short_win)?3:1;
+        unsigned bands=path==15?4:(path==2 && short_win)?3:1;
         unsigned windows=short_win?8:1,groups=1;
         put(&w,1,0); put(&w,2,seq); put(&w,1,path && (frame&1));
         put(&w,short_win?4:6,bands);
@@ -61,7 +63,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
             unsigned use_tns=(tns>>c)&1u;
             put(&w,1,use_tns); put(&w,1,0);
             unsigned gain=180+(frame%8)-8*c-(bands>1?17:12)*short_win;
-            unsigned intensity=path>=7 && c==1;
+            unsigned intensity=path>=7 && path<=10 && c==1;
             int delta=rvlc && path<7?(int)frame-60:0;
             put(&w,8,gain-delta);
             for(unsigned g=0;g<groups;g++){
@@ -75,6 +77,14 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                     put(&w,4,1); put(&w,short_win?3:5,bands);
                 }
             }
+            unsigned longest=11;
+            if(hcr && resilient){
+                uint32_t code;
+                uint8_t bits;
+                assert(sauti_aac_standard_codeword(11,18,&code,&bits));
+                longest=bits+2;
+            }
+            unsigned payload=path==15?24:longest*windows*(resilient?2:1);
             if(intensity && !rvlc){
                 uint32_t code;
                 uint8_t bits;
@@ -105,6 +115,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                     len_ext=e<27?lengths[e]:e<49?20:19;
                     put(&w,8,len_ext);
                 }
+                if(hcr){put(&w,14,payload);put(&w,6,longest);}
                 put(&w,widths[ix],words[ix]);
                 put(&w,groups-1,0);
                 if(mag>=7)put(&w,len_ext,ext);
@@ -116,12 +127,20 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 assert(sauti_aac_standard_codeword(0,symbol,&code,&bits));
                 put(&w,bits,code);
             }
+            if(hcr && !rvlc){put(&w,14,payload);put(&w,6,longest);}
             if(use_tns)for(unsigned i=0;i<windows;i++){
                 put(&w,short_win?1:2,1); put(&w,1,0);
                 put(&w,short_win?4:6,short_win?14:49); put(&w,short_win?3:5,1);
                 put(&w,2,0); put(&w,3,2-c);
             }
             if(intensity)continue;
+            if(path==15){
+                /* Two one-bit zero quads start segments of 11 and 13 bits.
+                 * The next two words are 11111111000 read backwards. The
+                 * last bit of word three is carried by segment two. */
+                put(&w,11,255);put(&w,13,255);
+                continue;
+            }
             for(unsigned i=0;i<windows*bands;i++){
                 /* Vary the spectral quads to expose grouped band ordering. */
                 unsigned symbol=bands>1?(i*17+frame+c*11)%81:0;
@@ -165,7 +184,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
 }
 int main(void){
     int failed=0;
-    for(unsigned path=0;path<11;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
-        for(unsigned m=path>=7?1:0;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)failed+=check(r,s,m,t,path);
+    for(unsigned path=0;path<16;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
+        for(unsigned m=(path>=7 && path<=10)?1:0;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)failed+=check(r,s,m,t,path);
     return failed!=0;
 }

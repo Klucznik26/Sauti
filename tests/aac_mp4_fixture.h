@@ -23,7 +23,7 @@ static void make_au(uint8_t out[4]){
 }
 typedef struct {
     const uint8_t *sc_au;
-    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11, sc_rvlc;
+    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11, sc_rvlc, sc_hcr;
     unsigned samples;              /* liczba AU */
     unsigned rate_index;           /* 3 = 48000 */
     unsigned channel_config;
@@ -68,6 +68,7 @@ static void build(Buf *f,const Spec *sp){
             asc_len=sp->sc_er?4:3;
             if(sp->sc_vcb11)asc[2]=0x10;
             if(sp->sc_rvlc)asc[2]|=8;
+            if(sp->sc_hcr)asc[2]|=4;
             asc[0]=(uint8_t)(((sp->sc_er?20u:6u)<<3)|(sp->rate_index>>1));
             asc[1]=(uint8_t)(((sp->rate_index&1u)<<7)|(sp->channel_config<<3)|(sp->frame960<<2)|sp->sc_er);
         }else if(sp->asc_ext){
@@ -181,6 +182,11 @@ static void emit_bits(uint8_t *dst,unsigned *pos,unsigned value,unsigned width){
         ++*pos;
     }
 }
+static const char *sc_name(unsigned er){
+    static const char *const names[]={"","ER ","VCB11 ER ","RVLC ER ","RVLC VCB11 ER ",
+        "HCR ER ","HCR VCB11 ER ","HCR RVLC ER ","HCR RVLC VCB11 ER "};
+    return names[er];
+}
 static unsigned er_units(const Spec *sp,uint8_t *dst,unsigned tns){
     unsigned header=sp->channel_config==1?10:12, side=tns?21:2;
     unsigned bytes=0;
@@ -202,7 +208,16 @@ static unsigned er_units(const Spec *sp,uint8_t *dst,unsigned tns){
                 emit_bits(dst,&pos,1,9);
                 emit_bits(dst,&pos,0,1); /* no escapes */
             }
-            emit_bits(dst,&pos,0,1);
+            if(!sp->sc_rvlc)emit_bits(dst,&pos,0,1);
+            if(sp->sc_hcr){
+                uint8_t bits;
+                uint32_t code;
+                assert(sauti_aac_standard_codeword(11,18,&code,&bits));
+                unsigned longest=sp->sc_vcb11?bits+2:11;
+                emit_bits(dst,&pos,sp->sc_vcb11?2*longest:longest,14);
+                emit_bits(dst,&pos,longest,6);
+            }
+            if(sp->sc_rvlc)emit_bits(dst,&pos,0,1);
             if(tns)copy_bits(dst,&pos,src,h+1,19);
             if(sp->sc_vcb11){
                 /* Same four -1 coefficients as book 1, via two signed pairs. */

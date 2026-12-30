@@ -38,6 +38,7 @@
 static int take(const uint8_t *p, size_t n, size_t *pos, unsigned width, uint32_t *v) {
     return sauti_aac_bits_read_asm(p, n, pos, width, v);
 }
+#include "sauti_aac_scalable_hcr.h"
 static int fail(SautiAacScalableReason *reason, SautiAacScalableReason why, int code) {
     if (reason) *reason = why;
     return code;
@@ -96,7 +97,7 @@ static int parse_asc(unsigned expected, SautiAacErScalableConfig *er_cfg, const 
     if (!take(asc, length, &pos, 1, &ext)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
     if (!take(asc, length, &pos, 3, &layer)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
     if (layer != 0u) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
-    unsigned sections=0,rvlc=0;
+    unsigned sections=0,rvlc=0,hcr=0;
     if (aot == 20u && !ext) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     if (ext) {
         uint32_t flag3 = 0;
@@ -105,7 +106,8 @@ static int parse_asc(unsigned expected, SautiAacErScalableConfig *er_cfg, const 
             if (!take(asc, length, &pos, 3, &tools)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
             sections=tools>>2;
             rvlc=(tools>>1)&1u;
-            if ((tools&1u) || (tools && !er_cfg)) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
+            hcr=tools&1u;
+            if (tools && !er_cfg) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
         }
         if (!take(asc, length, &pos, 1, &flag3)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
         if (flag3) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
@@ -115,7 +117,7 @@ static int parse_asc(unsigned expected, SautiAacErScalableConfig *er_cfg, const 
         if (!take(asc, length, &pos, 2, &ep)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
         if (ep) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
     }
-    if(er_cfg){er_cfg->vcb11=sections;er_cfg->rvlc=rvlc;}
+    if(er_cfg){er_cfg->vcb11=sections;er_cfg->rvlc=rvlc;er_cfg->hcr=hcr;}
     out->rate_index = sfi;
     out->channels = chan;
     out->frame960 = frame;
@@ -297,7 +299,7 @@ static int rvl_difference(const uint8_t *au,size_t size,RvlSpan *sf,RvlSpan *esc
     }
     return 1;
 }
-static int rvl_factors(const uint8_t *au,size_t length,size_t *pos,unsigned gain,
+static int rvl_factors(HcrHeader *hcr,const uint8_t *au,size_t length,size_t *pos,unsigned gain,
                        unsigned short_win,const SautiAacSections *sections,SautiAacScaleFactors *out){
     uint32_t conceal,reverse,bits,has_esc,extra=0,first=0,last=0;
     int noise=0,intensity=0,spectral=0;
@@ -316,6 +318,7 @@ static int rvl_factors(const uint8_t *au,size_t length,size_t *pos,unsigned gain
     if(!take(au,length,pos,1,&has_esc) ||
        (has_esc && !take(au,length,pos,8,&extra)) ||
        (noise && !take(au,length,pos,9,&last)))return 0;
+    if(!hcr_header(au,length,pos,hcr))return 0;
     if(bits+extra>length*8-*pos)return 0;
     RvlSpan sf={*pos,*pos+bits},esc={sf.end,sf.end+extra};
     int scale=(int)gain,energy=scale-90+(int)first-256,pan=0,initial=1;
@@ -358,11 +361,18 @@ static int parse_channel(unsigned tools,const uint8_t *au, size_t length, size_t
     if(vcb11){
         if(!sauti_aac_vcb11_sections_parse(au,length,pos,ics,sections,limits))return 0;
     }else if (!sauti_aac_lc_sections_parse(au, length, pos, ics, sections)) return 0;
+    HcrHeader header={0};
+    HcrHeader *hcr=tools&4u?&header:NULL;
     if(tools&2u){
-        if(!rvl_factors(au,length,pos,gain,ics->window_sequence==2,sections,factors))return 0;
+        if(!rvl_factors(hcr,au,length,pos,gain,ics->window_sequence==2,sections,factors))return 0;
     }else if (!sauti_aac_lc_scalefactors_parse(au, length, pos, gain, sections, factors)) return 0;
+    if(!(tools&2u) && !hcr_header(au,length,pos,hcr))return 0;
+    if(hcr && !(tools&8u) && header.bits>6144)return 0;
     if (deferred_tns && !sauti_aac_tns_parse(au, length, pos, ics, deferred_tns)) return 0;
-    if (!sauti_aac_lc_spectral_data_parse(au, length, pos, rate, ics, sections, quant)) return 0;
+    if(hcr){
+        unsigned stride=sauti_aac_layout_window_len(rate,ics->window_sequence==2u);
+        if(!hcr_spectrum(au,length,pos,header,ics,sections,vcb11?limits:NULL,offsets,stride,quant))return 0;
+    }else if (!sauti_aac_lc_spectral_data_parse(au, length, pos, rate, ics, sections, quant)) return 0;
     if(vcb11){
         unsigned stride=sauti_aac_layout_window_len(rate,ics->window_sequence==2u);
         unsigned first=0,group=0;
@@ -868,7 +878,7 @@ static int decode_one(unsigned er, SautiAacScalableState *state,
         /* ISO 14496-3 tables 4.65 and 4.92. In ER the shared header
          * precedes complete per-channel instances. Category 1 carries
          * the TNS flag and LTP, category 3 the filter, then 4 the spectrum. */
-        if (er && !parse_channel(er-1u, au, length, &pos, rate, &ics, &sections[ch],
+        if (er && !parse_channel((er-1u)|(channels==2?8u:0u), au, length, &pos, rate, &ics, &sections[ch],
                                  &factors[ch], quant[ch], present ? &tns[ch] : NULL))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     }
@@ -1349,6 +1359,6 @@ int sauti_aac_scalable_er_config(const uint8_t *asc,size_t length,
 }
 int sauti_aac_scalable_er_frame(SautiAacScalableState *state,const uint8_t *au,
     size_t length,const SautiAacErScalableConfig *cfg,float *pcm,SautiAacScalableReason *reason){
-    if(!cfg || cfg->vcb11>1 || cfg->rvlc>1)return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
-    return decode_one(1u+cfg->vcb11+2u*cfg->rvlc,state,au,length,&cfg->base,pcm,reason);
+    if(!cfg || cfg->vcb11>1 || cfg->rvlc>1 || cfg->hcr>1)return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
+    return decode_one(1u+cfg->vcb11+2u*cfg->rvlc+4u*cfg->hcr,state,au,length,&cfg->base,pcm,reason);
 }
