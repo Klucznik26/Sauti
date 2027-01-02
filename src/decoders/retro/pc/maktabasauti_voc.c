@@ -5,6 +5,7 @@
  * sa odrzucane, nie odtwarzane blednie.
  *
  * Ponad dawny adapter:
+ *   - G.711 A-law i mu-law (kodeki 6 i 7 w bloku 9, mono i stereo), takze z dalszym ciagiem w bloku 2;
  *   - Creative ADPCM 4, 2,6 i 2 bity (kodeki 1, 2, 3 w blokach 1, 8+1 i 9, tylko mono).  Pierwszy bajt danych to probka odniesienia, potem kody skladane z bledem do 0..255, tak jak robi to DSP karty;
  *     blok 2 ciagnie stan kompresji dalej.  Seek jest dokladny: w przod od biezacego miejsca, do tylu od poczatku skompresowanego ciagu;
  *   - powtorzenia (bloki 6/7): licznik N = odtworzenie N+1 razy, 0xFFFF (bez konca) = raz.  Wejscie przewijalne rozwija je w indeksie (najwyzej 131072 czesci); nieprzewijalne nie moze sie cofnac, wiec
@@ -88,9 +89,9 @@ static maktabasauti_result_t sc_fetch(scan_t *s, uint64_t off, void *dst, size_t
 
 /* ---- skladnia blokow (czysta funkcja, bez wejscia) ---- */
 enum { SEG_SKIP = 0, SEG_PCM = 1, SEG_SILENCE = 2, SEG_ADPCM = 3, SEG_REPEAT = 4, SEG_REPEAT_END = 5 };
-typedef struct { uint32_t rate, channels, last_width, last_channels, ext_rate, ext_channels; unsigned last_codec, ext_codec; int pending_ext, in_repeat; } vfmt_t;
+typedef struct { uint32_t rate, channels, last_width, last_channels, ext_rate, ext_channels; unsigned last_codec, last_law, ext_codec; int pending_ext, in_repeat; } vfmt_t;
 /* hdr: ile bajtow tresci zuzyl naglowek bloku; codec: 1..3 = ADPCM; start: dane zaczynaja sie probka odniesienia; repeat: ile dodatkowych odtworzen */
-typedef struct { int kind; unsigned width, codec; int start; uint64_t frames; uint32_t hdr, repeat; } vseg_t;
+typedef struct { int kind; unsigned width, codec, law; int start; uint64_t frames; uint32_t hdr, repeat; } vseg_t;
 static uint32_t legacy_rate(unsigned tc) { return 1000000u / (256u - tc); }
 static uint32_t hdr_need(unsigned type) { switch (type) { case 1: return 2; case 3: return 3; case 4: case 6: return 2; case 8: return 4; case 9: return 12; default: return 0; } }
 static int fmt_set(vfmt_t *f, uint32_t rate, uint32_t channels) {
@@ -104,7 +105,7 @@ static unsigned ad_per_byte(unsigned codec) { return codec + 1u; }
 static void seg_adpcm(vfmt_t *f, vseg_t *g, unsigned codec, int start, uint32_t bytes, uint32_t hdr) {
     g->kind = SEG_ADPCM; g->codec = codec; g->start = start; g->hdr = hdr;
     g->frames = start ? 1u + (uint64_t)(bytes - 1u) * ad_per_byte(codec) : (uint64_t)bytes * ad_per_byte(codec);
-    f->last_codec = codec; f->last_width = 1; f->last_channels = 1;
+    f->last_codec = codec; f->last_law = 0; f->last_width = 1; f->last_channels = 1;
 }
 /* b: pierwsze hdr_need(type) bajtow tresci (gdy length >= hdr_need) */
 static maktabasauti_result_t parse_block(vfmt_t *f, unsigned type, uint32_t length, const uint8_t *b, vseg_t *g) {
@@ -117,13 +118,13 @@ static maktabasauti_result_t parse_block(vfmt_t *f, unsigned type, uint32_t leng
         if (codec && ch != 1u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;                              /* karta rozpakowuje ADPCM tylko w mono */
         if (!fmt_set(f, rate, ch) || (length - 2u) % ch != 0u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         if (codec) { seg_adpcm(f, g, codec, 1, length - 2u, 2); return MAKTABASAUTI_OK; }
-        g->kind = SEG_PCM; g->width = 1; g->frames = (length - 2u) / ch; g->hdr = 2; f->last_width = 1; f->last_channels = ch; f->last_codec = 0;
+        g->kind = SEG_PCM; g->width = 1; g->frames = (length - 2u) / ch; g->hdr = 2; f->last_width = 1; f->last_channels = ch; f->last_codec = 0; f->last_law = 0;
         return MAKTABASAUTI_OK;
     }
     case 2:
         if (!f->last_width || !f->last_channels || length % (f->last_width * f->last_channels) != 0u) return MAKTABASAUTI_E_CORRUPT_DATA;
         if (f->last_codec) { seg_adpcm(f, g, f->last_codec, 0, length, 0); return MAKTABASAUTI_OK; }
-        g->kind = SEG_PCM; g->width = f->last_width; g->frames = length / (f->last_width * f->last_channels); g->hdr = 0;
+        g->kind = SEG_PCM; g->width = f->last_width; g->law = f->last_law; g->frames = length / (f->last_width * f->last_channels); g->hdr = 0;
         return MAKTABASAUTI_OK;
     case 3:
         if (length != 3u || !fmt_set(f, legacy_rate(b[2]), 1u)) return MAKTABASAUTI_E_CORRUPT_DATA;
@@ -147,7 +148,7 @@ static maktabasauti_result_t parse_block(vfmt_t *f, unsigned type, uint32_t leng
         g->kind = SEG_SKIP; g->hdr = 4;
         return MAKTABASAUTI_OK;
     case 9: {
-        uint32_t rate, ch; unsigned width;
+        uint32_t rate, ch; unsigned width, law;
         if (length < 13u) return MAKTABASAUTI_E_CORRUPT_DATA;
         rate = le32(b); ch = b[5];
         {   const unsigned codec = le16(b + 6);
@@ -158,16 +159,18 @@ static maktabasauti_result_t parse_block(vfmt_t *f, unsigned type, uint32_t leng
             }
         }
         width = b[4] == 8u && le16(b + 6) == 0u ? 1u : b[4] == 16u && le16(b + 6) == 4u ? 2u : 0u;
+        law = b[4] == 8u && (le16(b + 6) == 6u || le16(b + 6) == 7u) ? le16(b + 6) : 0u;                     /* 6 = A-law, 7 = mu-law: bajt na probke */
+        if (law) width = 1u;
         if (!width) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         if (!fmt_set(f, rate, ch) || (length - 12u) % (width * ch) != 0u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
-        g->kind = SEG_PCM; g->width = width; g->frames = (length - 12u) / (width * ch); g->hdr = 12; f->last_width = width; f->last_channels = ch; f->last_codec = 0; f->pending_ext = 0;
+        g->kind = SEG_PCM; g->width = width; g->frames = (length - 12u) / (width * ch); g->hdr = 12; g->law = law; f->last_law = law; f->last_width = width; f->last_channels = ch; f->last_codec = 0; f->pending_ext = 0;
         return MAKTABASAUTI_OK;
     }
     default: return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;                                                   /* nieznane */
     }
 }
 
-typedef struct { uint64_t data_off, first, frames; unsigned width, codec; int silence, start; } part_t;
+typedef struct { uint64_t data_off, first, frames; unsigned width, codec, law; int silence, start; } part_t;
 /* stan dekodera ADPCM; part/pos: ktora czesc i ktora ramka (calego pliku) bedzie nastepna; byte: ile bajtow czesci juz pobrano */
 typedef struct { int value; unsigned scale; uint8_t code[4]; unsigned at, have; size_t part; uint64_t pos, byte; int valid; } adpcm_t;
 typedef struct {
@@ -191,8 +194,19 @@ static float conv(unsigned width, const uint8_t *v) {
     if (width == 1u) return ((float)v[0] - 128.0f) / 128.0f;
     return (float)(int16_t)le16(v) / 32768.0f;
 }
-static void emit(voc_t *v, float *o, const uint8_t *src, unsigned width, size_t frames) {
+/* G.711 (ITU-T) -> 16 bit ze znakiem: segment (3 bity) i mantysa (4 bity), ten sam wynik co w WAV i AU */
+static float law_f32(unsigned law, unsigned c) {
+    unsigned seg; int t;
+    c = law == 6u ? c ^ 0x55u : ~c & 0xffu;
+    seg = (c >> 4) & 7u; t = (int)((c & 15u) << 1) + 1;
+    if (law == 6u) t = (seg ? (t + 32) << (seg - 1u) : t) * 8;
+    else t = (((t + 32) << seg) - 33) * 4;
+    if (((c & 0x80u) != 0u) == (law == 7u)) t = -t;
+    return (float)t / 32768.0f;
+}
+static void emit(voc_t *v, float *o, const uint8_t *src, unsigned width, unsigned law, size_t frames) {
     size_t k, i;
+    if (law) { for (k = 0; k < frames * v->channels; k++) o[k] = law_f32(law, src[k]); return; }
     for (k = 0; k < frames; k++) for (i = 0; i < v->channels; i++) o[k * v->channels + i] = conv(width, src + (k * v->channels + i) * width);
 }
 
@@ -335,7 +349,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL voc_read(void *state, void *dst, 
                 if (r == MAKTABASAUTI_EOF) { r = MAKTABASAUTI_E_TRUNCATED; break; }
                 if (r != MAKTABASAUTI_OK) break;
                 avail_f = st_avail(&v->st) / fb; if (want > avail_f) want = avail_f;
-                emit(v, o + done * v->channels, v->st.buf + v->st.at, pt->width, want);
+                emit(v, o + done * v->channels, v->st.buf + v->st.at, pt->width, pt->law, want);
                 v->st.at += want * fb; v->pos += want; done += want; r = MAKTABASAUTI_OK;
             }
         } else {
@@ -359,7 +373,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL voc_read(void *state, void *dst, 
                 if (r == MAKTABASAUTI_EOF) { r = MAKTABASAUTI_E_TRUNCATED; break; }
                 if (r != MAKTABASAUTI_OK) break;
                 avail_f = st_avail(&v->st) / fb; if (want > avail_f) want = avail_f;
-                emit(v, o + done * v->channels, v->st.buf + v->st.at, v->seg.width, want);
+                emit(v, o + done * v->channels, v->st.buf + v->st.at, v->seg.width, v->seg.law, want);
                 v->st.at += want * fb; v->seg_left -= want; v->pos += want; done += want; r = MAKTABASAUTI_OK;
             }
         }
@@ -418,7 +432,7 @@ static maktabasauti_result_t repeat_parts(const maktabasauti_host_t *h, voc_t *v
 }
 
 static maktabasauti_result_t MAKTABASAUTI_CALL voc_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
-    scan_t s; uint8_t hd[26], bh[16] = { 0 }; voc_t *v = NULL; maktabasauti_result_t r; vfmt_t fmt; int have_first = 0; uint64_t cursor, first_next = 0, frames_total = 0; size_t cap = 0, own_parts = 0, rep_from = 0; unsigned blocks = 0; uint32_t rep_times = 0; int adpcm = 0;
+    scan_t s; uint8_t hd[26], bh[16] = { 0 }; voc_t *v = NULL; maktabasauti_result_t r; vfmt_t fmt; int have_first = 0; uint64_t cursor, first_next = 0, frames_total = 0; size_t cap = 0, own_parts = 0, rep_from = 0; unsigned blocks = 0; uint32_t rep_times = 0; int adpcm = 0; unsigned law = 0;
     int64_t n; uint32_t fl;
     (void)self; *state = NULL;
     memset(&fmt, 0, sizeof fmt);
@@ -464,8 +478,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL voc_open(const maktabasauti_codec
             if (s.seekable) { r = repeat_parts(h, v, &cap, rep_from, rep_times, &frames_total); if (r != MAKTABASAUTI_OK) goto fail; }
         } else if (g.kind != SEG_SKIP) {
             if (g.kind == SEG_ADPCM) adpcm = 1;
+            if (g.law) law = g.law;
             if (s.seekable) {
-                part_t p; p.codec = g.kind == SEG_ADPCM ? g.codec : 0u; p.start = g.start; p.data_off = body + g.hdr; p.first = frames_total; p.frames = g.frames; p.width = g.width; p.silence = g.kind == SEG_SILENCE;
+                part_t p; p.codec = g.kind == SEG_ADPCM ? g.codec : 0u; p.start = g.start; p.data_off = body + g.hdr; p.first = frames_total; p.frames = g.frames; p.width = g.width; p.law = g.law; p.silence = g.kind == SEG_SILENCE;
                 if (g.frames) {
                     if (frames_total > UINT64_MAX - g.frames) { r = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; goto fail; }
                     if (++own_parts > MAX_PARTS) { r = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; goto fail; }        /* jak w dawnym adapterze: najwyzej 16384 czesci w pliku */
@@ -492,8 +507,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL voc_open(const maktabasauti_codec
     info->sample_rate = fmt.rate; info->channels = fmt.channels; info->channel_mask = default_mask(fmt.channels);
     info->native_format = MAKTABASAUTI_FORMAT_F32; info->bits_per_sample = 0;
     info->total_frames = v->total_known ? v->total : MAKTABASAUTI_UNKNOWN_LENGTH;
-    info->flags = (s.seekable ? MAKTABASAUTI_STREAM_SEEKABLE : 0u) | (adpcm ? 0u : MAKTABASAUTI_STREAM_LOSSLESS);
-    strncpy(info->codec_name, adpcm ? "creative-adpcm" : "pcm", sizeof info->codec_name - 1u);
+    info->flags = (s.seekable ? MAKTABASAUTI_STREAM_SEEKABLE : 0u) | (adpcm || law ? 0u : MAKTABASAUTI_STREAM_LOSSLESS);
+    strncpy(info->codec_name, adpcm ? "creative-adpcm" : law == 6u ? "g711-alaw" : law ? "g711-ulaw" : "pcm", sizeof info->codec_name - 1u);
     strncpy(info->container_name, "voc", sizeof info->container_name - 1u);
     *state = v;
     return MAKTABASAUTI_OK;
