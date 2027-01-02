@@ -52,7 +52,7 @@ def libdecode(path):
             continue
         out.append(np.stack([np.ctypeslib.as_array(pp[c],shape=(n,)).copy() for c in range(ch)],1))
     vf.vf.ov_clear(buf)
-    return (np.concatenate(out) if out else np.zeros((0,ch),np.float32)),holes
+    return vf.wave(np.concatenate(out) if out else np.zeros((0,ch),np.float32)),holes
 seeds=sys.argv[1:] or ['tests/data/vorbis/ch6.ogg','tests/data/vorbis/pages.ogg','tests/data/vorbis/cont.ogg']
 rng=random.Random(7);stats={'same':0,'diff':0,'lib_err':0,'ours_fail':0,'ours_fail_lib_ok':0}
 for s in seeds:

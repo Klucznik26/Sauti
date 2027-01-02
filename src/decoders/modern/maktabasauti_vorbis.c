@@ -3,8 +3,8 @@
  * Tablica floor1_inverse_dB jest z sekcji 10.1 tej specyfikacji.
  * Ciala funkcji z stb_vorbis, libvorbis i FFmpeg nie sa wklejone.
  * RTP (RFC 5215), ID3 przed Ogg i ReplayGain sa poza tym modulem.
- * Kanaly 1 i 2 maja maske WAVE. Od 3 w gore maska jest 0, a bufor
- * zostaje w kolejnosci Vorbis I sekcja 4.3.9. */
+ * Od 1 do 8 kanalow: uklad z Vorbis I sekcja 4.3.9, oddany w kolejnosci
+ * bitow maski WAVE. Od 9 kanalow maska jest 0, kolejnosc strumienia. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include <math.h>
 #include <stdint.h>
@@ -1803,6 +1803,11 @@ static void rewind_link(Vorb *v) {
         memset(v->lap, 0, (size_t)v->max_ch * v->n2_stride * sizeof(float));
 }
 
+/* Vorbis I 4.3.9: kolejnosc kanalow strumienia (3: L C R, 5: L C R BL BR, 6: L C R BL BR LFE, 7: L C R SL SR BC LFE, 8: L C R SL SR BL BR LFE).
+ * v_order[n - 1][i] = numer kanalu strumienia, ktory jest i-tym bitem maski v_mask[n - 1]. */
+static const uint64_t v_mask[8] = { 0x4u, 0x3u, 0x7u, 0x33u, 0x37u, 0x3fu, 0x70fu, 0x63fu };
+static const uint8_t v_order[8][8] = { { 0 }, { 0, 1 }, { 0, 2, 1 }, { 0, 1, 2, 3 }, { 0, 2, 1, 3, 4 }, { 0, 2, 1, 5, 3, 4 }, { 0, 2, 1, 6, 5, 3, 4 }, { 0, 2, 1, 7, 5, 6, 3, 4 } };
+
 static void fill_info(const Vorb *v, maktabasauti_stream_info_t *info) {
     const Link *L = &v->links[v->link];
     memset(info, 0, sizeof *info);
@@ -1811,8 +1816,7 @@ static void fill_info(const Vorb *v, maktabasauti_stream_info_t *info) {
     info->channels = (uint32_t)L->channels;
     info->flags = MAKTABASAUTI_STREAM_SEEKABLE | MAKTABASAUTI_STREAM_VBR;
     if (L->gapless) info->flags |= MAKTABASAUTI_STREAM_GAPLESS_TRIMMED;
-    if (L->channels == 1) info->channel_mask = MAKTABASAUTI_LAYOUT_MONO;
-    else if (L->channels == 2) info->channel_mask = MAKTABASAUTI_LAYOUT_STEREO;
+    if (L->channels <= 8) info->channel_mask = v_mask[L->channels - 1];
     info->native_format = MAKTABASAUTI_FORMAT_F32;
     info->bits_per_sample = 0;
     info->total_frames = L->total;
@@ -1909,8 +1913,15 @@ static maktabasauti_result_t MAKTABASAUTI_CALL vorbis_read(void *state, void *ds
         have = v->pcm_n - v->pcm_i;
         take = dst_frames - done;
         if (take > have) take = have;
-        for (i = 0; i < take * (size_t)L->channels; i++)
-            o[done * (size_t)L->channels + i] = v->pcm[v->pcm_i * (size_t)L->channels + i];
+        {
+            const size_t ch = (size_t)L->channels;
+            const uint8_t *order = ch <= 8u ? v_order[ch - 1u] : NULL;
+            const float *src = v->pcm + v->pcm_i * ch;
+            float *dst = o + done * ch;
+            size_t c;
+            for (i = 0; i < take; i++, src += ch, dst += ch)
+                for (c = 0; c < ch; c++) dst[c] = src[order ? order[c] : c];
+        }
         v->pcm_i += take;
         done += take;
     }

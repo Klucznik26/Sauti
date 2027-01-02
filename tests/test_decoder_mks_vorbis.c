@@ -104,6 +104,19 @@ static void dump_pairs(const char *stem, const float *ours, const float *ref, si
     }
 }
 
+/* Wzorzec jest w kolejnosci strumienia (libvorbisfile), dekoder oddaje kolejnosc bitow maski WAVE. */
+static void wave_order(float *x, size_t frames, unsigned ch) {
+    static const char *const stream[9] = { "", "C", "LR", "LCR", "LRlr", "LCRlr", "LCRlrE", "LCRsdcE", "LCRsdlrE" };
+    static const char wave[] = "LRCElrcsd";                 /* FL FR FC LFE BL BR BC SL SR: rosnace bity */
+    size_t f; unsigned i, n;
+    if (ch < 3u || ch > 8u) return;
+    for (f = 0; f < frames; f++, x += ch) {
+        float in[8];
+        memcpy(in, x, ch * sizeof(float));
+        for (i = n = 0; wave[i]; i++) { const char *at = strchr(stream[ch], wave[i]); if (at) x[n++] = in[at - stream[ch]]; }
+    }
+}
+
 static void check_file(const char *stem, const char *ogg_path, const char *f32_path, size_t step, int expect_tag) {
     uint8_t *file = NULL, *refb = NULL;
     size_t fn = 0, rn = 0, got = 0, cmp, at = 0, ref_frames;
@@ -135,6 +148,7 @@ static void check_file(const char *stem, const char *ogg_path, const char *f32_p
     ch = info.channels;
     ref = (float *)refb;
     ref_frames = ch ? rn / (sizeof(float) * (size_t)ch) : 0;
+    wave_order(ref, ref_frames, ch);
     printf("%s rate=%u ch=%u frames=%llu ref_frames=%zu priming=%llu tail=%llu flags=0x%x mask=0x%llx\n",
            stem, info.sample_rate, ch, (unsigned long long)info.total_frames, ref_frames,
            (unsigned long long)info.priming_frames, (unsigned long long)info.end_padding_frames,
@@ -147,6 +161,9 @@ static void check_file(const char *stem, const char *ogg_path, const char *f32_p
     CHECK((info.flags & MAKTABASAUTI_STREAM_GAPLESS_TRIMMED) != 0u);
     if (ch == 1u) CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_MONO);
     else if (ch == 2u) CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_STEREO);
+    else if (ch == 3u) CHECK(info.channel_mask == 0x7u);
+    else if (ch == 6u) CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_5_1);
+    else if (ch == 8u) CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_7_1);
     else CHECK(info.channel_mask == 0u);
     CHECK(strcmp(info.codec_name, "vorbis") == 0);
     CHECK(strcmp(info.codec_profile, "Vorbis I") == 0);
