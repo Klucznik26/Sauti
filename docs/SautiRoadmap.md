@@ -31,10 +31,10 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 
 | # | Format | Status | Zakres i otwarte sprawy | Źródło |
 |---:|---|---|---|---|
-| 1 | MP3 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | minimp3; 13 konfiguracji porównanych; obcinanie ponad pełną skalę; audyt własnego dekodera niepotwierdzony | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
+| 1 | MP3 | <span style="color: navy;">w toku (zaawansowany etap) 2027-01-02</span> | własny dekoder warstw I, II i III (MPEG-1, 2 i 2.5), bez minimp3; VBR, ABR, Xing i Info; porównany z FFmpeg i LAME; zostaje odbiór właściciela | [Dokumentacja](MP3_LAYER3.md) |
 | 2 | FLAC | własny rdzeń NASM i C | 1–8 kanałów w bibliotece, mono i stereo w SDL, układ kanałów z komentarza, kontrola MD5, testy PCM i strumieniowe (2027-01-02) | [Dokumentacja](FLAC_COMPLETENESS_PLAN.md) |
 | 3 | WavPack | Do audytu — 2026-12-08 | adapter istnieje; zweryfikować zakres wersji, hybrydę, korekcję i testy | [Dokumentacja](MAKTABASAUTI_API.md) |
-| 4 | ALAC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-27</span> | własny dekoder, 26 wzorców PCM z głębiami 16/20/24/32 bitów, bez CAF i fMP4 | [Dokumentacja](ALAC.md) |
+| 4 | ALAC | <span style="color: navy;">w toku (zaawansowany etap) 2027-01-02</span> | własny dekoder, 32 wzorce PCM (16/20/24/32 bity), MP4 także pofragmentowane, CAF, lista edycji; plik z iTunes zgodny bit w bit; zostaje odbiór właściciela | [Dokumentacja](ALAC.md) |
 | 5 | TTA | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-27</span> | TTA1 z kontrolą CRC32 nagłówka, tabeli i ramek, 15/15 bitowo, bez TTA2 i Matroski | [Dokumentacja](TTA.md) |
 | 6 | Vorbis | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własny; floor 0/1 i residue 0/1/2; cały plik w pamięci, floor 0 bez rzeczywistych próbek | [Dokumentacja](VORBIS.md) |
 | 7 | Opus | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własny CELT/SILK/hybrid; pozostałe mapowania kanałów, FEC i odporność Ogg wymagają weryfikacji | [Dokumentacja](OPUS_PLAN.md) |

@@ -34,3 +34,8 @@ for name, ch, bits, kind, rate, n, opts in FX:
     f = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', m4a, '-f', 'f32le', '-'], capture_output=True, check=True).stdout, '<f4')
     np.rint(f.astype('f8') * 2.0 ** (bits - 1)).astype('<i4').tofile(os.path.join(OUT, name + '.ref')); os.remove(raw)
 print('ok', len(FX))
+# Te same pakiety w innych kontenerach (bez ponownego kodowania), wiec wzorcem jest *.ref pliku zrodlowego.
+for name in ('s16_noise', 'c6_24', 'silence'):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-bitexact', '-i', os.path.join(OUT, name + '.m4a'), '-c', 'copy', '-bitexact', os.path.join(OUT, name + '.caf')], check=True)
+for name, flags in (('silence', 'frag_every_frame+empty_moov+default_base_moof'), ('s24', 'frag_every_frame+empty_moov'), ('m16', 'frag_keyframe+empty_moov+omit_tfhd_offset')):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-bitexact', '-i', os.path.join(OUT, name + '.m4a'), '-c', 'copy', '-bitexact', '-movflags', flags, os.path.join(OUT, name + '.frag.m4a')], check=True)

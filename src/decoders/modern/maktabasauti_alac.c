@@ -1,4 +1,4 @@
-/* MaktabaSauti, modul maktabasauti_alac: Apple Lossless (ALAC) w kontenerze MP4 / M4A, napisany od zera w czystym C.
+/* MaktabaSauti, modul maktabasauti_alac: Apple Lossless (ALAC) w kontenerach MP4 / M4A (takze pofragmentowanym) i CAF, napisany od zera w czystym C.
  *
  * Plik jest INDEKSOWANY, nie wczytywany: przy otwarciu przegladane sa pudelka najwyzszego poziomu (naglowki; mdat jest pomijany), czytana jest tylko zawartosc `moov`, z niej powstaje
  * lista pakietow {pozycja, rozmiar} (12 B na pakiet), a kazdy pakiet jest pobierany przez seek + read i dekodowany osobno (w ALAC pakiety sa niezalezne: zadnej historii miedzy
@@ -10,8 +10,12 @@
  * stereo: macierz mid / side (mixBits, mixRes).  Pakiet "escape" niesie surowe probki.  Wyjscie: f32 = probka / 2^(glebia - 1) (dla 32 bitow gubi najmlodsze bity f32).
  * Kolejnosc kanalow wielokanalowych jak w FFmpeg: FL FR FC [LFE / BC] ...: patrz tablica map_tab.
  *
- * Nieobslugiwane (E_UNSUPPORTED_FORMAT / FEATURE, nic nie zastepuje): MP4 bez sciezki alac, fragmentowane MP4, CAF, tryb predykcji != 0, elementy CCE / PCE, glebia poza 16 / 20 / 24 / 32,
- * lista edycji i iTunSMPB (ALAC nie ma opoznienia kodera; wartosc stts decyduje o dlugosci). */
+ * CAF: desc, kuki (sam magic cookie albo stary zapis z `frma` i `alac`), pakt (rozmiary pakietow, liczba waznych ramek, ramki wstepne) i data w dowolnej kolejnosci po desc.
+ * Pofragmentowane MP4: lista pakietow powstaje z pudelek moof (tfhd / trun, domyslne wartosci z trex).  Lista edycji: jeden fragment (i ewentualna pusta edycja przed nim) wyznacza
+ * poczatek i koniec; lista z wieloma fragmentami jest pomijana (odtwarzana jest cala sciezka).
+ *
+ * Nieobslugiwane (E_UNSUPPORTED_FORMAT / FEATURE, nic nie zastepuje): MP4 i CAF bez sciezki alac, pakiety o zmiennej liczbie ramek, tryb predykcji != 0, elementy CCE / PCE,
+ * glebia poza 16 / 20 / 24 / 32, iTunSMPB (ALAC nie ma opoznienia kodera). */
 #include "maktabasauti/maktabasauti_codec.h"
 #include <stdint.h>
 #include <string.h>
@@ -30,6 +34,23 @@
 #define FCC_CO64 FCC('c', 'o', '6', '4')
 #define FCC_ALAC FCC('a', 'l', 'a', 'c')
 #define FCC_WAVE FCC('w', 'a', 'v', 'e')
+#define FCC_MVHD FCC('m', 'v', 'h', 'd')
+#define FCC_MDHD FCC('m', 'd', 'h', 'd')
+#define FCC_TKHD FCC('t', 'k', 'h', 'd')
+#define FCC_EDTS FCC('e', 'd', 't', 's')
+#define FCC_ELST FCC('e', 'l', 's', 't')
+#define FCC_MVEX FCC('m', 'v', 'e', 'x')
+#define FCC_TREX FCC('t', 'r', 'e', 'x')
+#define FCC_MOOF FCC('m', 'o', 'o', 'f')
+#define FCC_TRAF FCC('t', 'r', 'a', 'f')
+#define FCC_TFHD FCC('t', 'f', 'h', 'd')
+#define FCC_TRUN FCC('t', 'r', 'u', 'n')
+#define FCC_CAFF FCC('c', 'a', 'f', 'f')
+#define FCC_DESC FCC('d', 'e', 's', 'c')
+#define FCC_KUKI FCC('k', 'u', 'k', 'i')
+#define FCC_PAKT FCC('p', 'a', 'k', 't')
+#define FCC_DATA FCC('d', 'a', 't', 'a')
+#define FCC_FRMA FCC('f', 'r', 'm', 'a')
 
 #define MOOV_MAX ((size_t)64 << 20)
 #define PACKETS_MAX ((uint32_t)4u << 20)
@@ -41,8 +62,10 @@ typedef struct { uint32_t frame_len, max_bytes, rate; uint8_t bits, pb, mb, kb, 
 typedef struct {
     const maktabasauti_host_t *host; maktabasauti_reader_t *rd;
     cfg_t c; unsigned map[CH_MAX];
-    uint64_t *offs; uint32_t *sizes; uint32_t npkt;
-    uint64_t total;
+    uint64_t *offs; uint32_t *sizes; uint32_t npkt, pkt_cap;
+    uint64_t total, lead, at;                                                     /* dlugosc do odegrania, ramki pominiete na poczatku (lista edycji, CAF priming), biezaca pozycja */
+    uint32_t track, def_dur, def_size;                                            /* pofragmentowane MP4: numer sciezki i wartosci domyslne z trex */
+    const char *container;
     int32_t *mix[2], *pred, *pcm; uint32_t *ex[2]; uint8_t *buf; size_t buf_cap;
     uint32_t next_pkt, pos, pkt_frames; uint64_t skip;
     maktabasauti_result_t pend;
@@ -326,6 +349,112 @@ static maktabasauti_result_t build_index(alac_t *s, const uint8_t *b, size_t stb
     return MAKTABASAUTI_OK;
 }
 
+/* czyta dokladnie n bajtow od pozycji `at` do nowego bufora (zwalnia wolajacy) */
+static maktabasauti_result_t slurp_at(alac_t *s, int64_t at, size_t n, uint8_t **out) {
+    const maktabasauti_host_t *h = s->host; size_t got = 0; uint8_t *b = (uint8_t *)h->alloc(h->user, n ? n : 1u);
+    *out = NULL;
+    if (!b) return MAKTABASAUTI_E_NO_MEMORY;
+    if (h->seek(h->user, s->rd, at, 0) < 0) { h->free(h->user, b); return MAKTABASAUTI_E_NOT_SEEKABLE; }
+    while (got < n) {
+        const int64_t m = h->read(h->user, s->rd, b + got, n - got);
+        if (m <= 0) { h->free(h->user, b); return m < 0 ? (maktabasauti_result_t)m : MAKTABASAUTI_E_TRUNCATED; }
+        got += (size_t)m;
+    }
+    *out = b; return MAKTABASAUTI_OK;
+}
+static maktabasauti_result_t check_cfg(cfg_t *c, uint32_t rate) {
+    /* pb / mb / kb = 0 w strumieniu verbatim (poziom 0): parametry Rice'a nieuzywane */
+    if (c->frame_len == 0 || c->frame_len > FRAME_MAX || c->ch < 1u || c->ch > CH_MAX || (c->bits != 16u && c->bits != 20u && c->bits != 24u && c->bits != 32u) || c->kb > 24u)
+        return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    if (c->rate == 0) c->rate = rate;
+    return c->rate == 0 || c->rate > 768000u ? MAKTABASAUTI_E_UNSUPPORTED_FORMAT : MAKTABASAUTI_OK;
+}
+static maktabasauti_result_t push_packet(alac_t *s, uint64_t off, uint32_t size) {
+    const maktabasauti_host_t *h = s->host;
+    if (s->npkt == s->pkt_cap) {
+        const uint32_t cap = s->pkt_cap ? s->pkt_cap * 2u : 1024u; uint64_t *o; uint32_t *z;
+        if (s->npkt >= PACKETS_MAX) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        o = (uint64_t *)h->alloc(h->user, (size_t)cap * sizeof *o);
+        if (!o) return MAKTABASAUTI_E_NO_MEMORY;
+        if (s->offs) { memcpy(o, s->offs, (size_t)s->npkt * sizeof *o); h->free(h->user, s->offs); }
+        s->offs = o;
+        z = (uint32_t *)h->alloc(h->user, (size_t)cap * sizeof *z);
+        if (!z) return MAKTABASAUTI_E_NO_MEMORY;
+        if (s->sizes) { memcpy(z, s->sizes, (size_t)s->npkt * sizeof *z); h->free(h->user, s->sizes); }
+        s->sizes = z; s->pkt_cap = cap;
+    }
+    s->offs[s->npkt] = off; s->sizes[s->npkt++] = size;
+    return MAKTABASAUTI_OK;
+}
+
+/* ------------------------------------------------------- lista edycji ------------------------------------------------------- */
+/* Czas trwania edycji jest w jednostkach calego filmu (czesto 1/1000 s), wiec jego zaokraglenie nie moze uciac probek: koniec skracamy tylko wtedy, gdy edycja jest krotsza od
+ * sciezki o wiecej niz jedna taka jednostke. */
+static void apply_edit(alac_t *s, const uint8_t *b, size_t moov_n, size_t trak_s, size_t trak_e) {
+    size_t a, e, x, y; uint32_t n, i, movie = 0, media = 0, used = 0; uint64_t dur = 0, start = 0, tick, want; unsigned v;
+    if (!find_child(b, 0, moov_n, FCC_MVHD, &a, &e) || e - a < 24u) return;
+    movie = be32(b + a + (b[a] == 1u ? 20u : 12u));
+    if (!find_child(b, trak_s, trak_e, FCC_MDIA, &a, &e) || !find_child(b, a, e, FCC_MDHD, &x, &y) || y - x < 24u) return;
+    media = be32(b + x + (b[x] == 1u ? 20u : 12u));
+    if (!movie || media != s->c.rate) return;
+    if (!find_child(b, trak_s, trak_e, FCC_EDTS, &a, &e) || !find_child(b, a, e, FCC_ELST, &x, &y) || y - x < 8u) return;
+    v = b[x]; n = be32(b + x + 4u);
+    if ((y - x - 8u) / (v == 1u ? 20u : 12u) < n) return;
+    for (i = 0; i < n; i++) {
+        const uint8_t *q = b + x + 8u + (size_t)i * (v == 1u ? 20u : 12u);
+        const uint64_t d = v == 1u ? be64(q) : be32(q); const int64_t t = v == 1u ? (int64_t)be64(q + 8u) : (int32_t)be32(q + 4u);
+        if (t < 0) continue;                                                      /* pusta edycja: opoznienie startu, nie material */
+        if (used++) return;                                                       /* wiele fragmentow: pomijamy liste */
+        start = (uint64_t)t; dur = d;
+    }
+    if (!used || start >= s->total) return;
+    s->lead = start; s->total -= start;
+    if (dur == 0 || dur > UINT64_MAX / s->c.rate / 2u) return;                      /* 0 = nieznany (pofragmentowane MP4) */
+    tick = (s->c.rate + movie - 1u) / movie; want = (dur * s->c.rate + movie / 2u) / movie;
+    if (want && want + tick < s->total) s->total = want;
+}
+
+/* -------------------------------------------------- pofragmentowane MP4 (moof) -------------------------------------------------- */
+typedef struct { uint64_t sum; uint32_t last; } frag_t;
+static maktabasauti_result_t add_moof(alac_t *s, const uint8_t *b, size_t n, uint64_t moof_at, frag_t *f) {
+    size_t pos = 0, pay, bend; uint32_t type;
+    while (next_box(b, n, &pos, &type, &pay, &bend)) {
+        size_t a, e, p2; uint32_t fl, dur = s->def_dur, size = s->def_size, t2; uint64_t base = moof_at, at;
+        if (type != FCC_TRAF) continue;
+        if (!find_child(b, pay, bend, FCC_TFHD, &a, &e) || e - a < 8u) return MAKTABASAUTI_E_CORRUPT_DATA;
+        if (be32(b + a + 4u) != s->track) continue;
+        fl = be32(b + a) & 0xffffffu; p2 = a + 8u;
+        if ((size_t)((fl & 1u) * 8u + ((fl >> 1) & 1u) * 4u + ((fl >> 3) & 1u) * 4u + ((fl >> 4) & 1u) * 4u) > e - p2) return MAKTABASAUTI_E_CORRUPT_DATA;
+        if (fl & 1u) { base = be64(b + p2); p2 += 8u; }
+        if (fl & 2u) p2 += 4u;
+        if (fl & 8u) { dur = be32(b + p2); p2 += 4u; }
+        if (fl & 0x10u) size = be32(b + p2);
+        at = base; p2 = pay;
+        while (next_box(b, bend, &p2, &t2, &a, &e)) {
+            uint32_t cnt, i, per; size_t q;
+            if (t2 != FCC_TRUN) continue;
+            if (e - a < 8u) return MAKTABASAUTI_E_CORRUPT_DATA;
+            fl = be32(b + a) & 0xffffffu; cnt = be32(b + a + 4u); q = a + 8u;
+            if ((size_t)(fl & 1u) * 4u + (size_t)((fl >> 2) & 1u) * 4u > e - q) return MAKTABASAUTI_E_CORRUPT_DATA;
+            if (fl & 1u) { at = base + (uint64_t)(int64_t)(int32_t)be32(b + q); q += 4u; }
+            if (fl & 4u) q += 4u;
+            per = 4u * (((fl >> 8) & 1u) + ((fl >> 9) & 1u) + ((fl >> 10) & 1u) + ((fl >> 11) & 1u));
+            if (cnt > PACKETS_MAX || (per && (e - q) / per < cnt)) return MAKTABASAUTI_E_CORRUPT_DATA;
+            for (i = 0; i < cnt; i++) {
+                uint32_t d = dur, z = size; maktabasauti_result_t r; size_t w = q + (size_t)i * per;
+                if (fl & 0x100u) { d = be32(b + w); w += 4u; }
+                if (fl & 0x200u) z = be32(b + w);
+                if (f->last && f->last != s->c.frame_len) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;      /* krotszy moze byc tylko ostatni pakiet */
+                if (d == 0 || d > s->c.frame_len) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+                r = push_packet(s, at, z);
+                if (r != MAKTABASAUTI_OK) return r;
+                at += z; f->sum += d; f->last = d;
+            }
+        }
+    }
+    return MAKTABASAUTI_OK;
+}
+
 static void alac_free(alac_t *s) {
     const maktabasauti_host_t *h = s->host; unsigned i;
     if (s->offs) h->free(h->user, s->offs);
@@ -340,86 +469,172 @@ static void alac_free(alac_t *s) {
 static int32_t MAKTABASAUTI_CALL alac_probe(const maktabasauti_codec_t *self, const uint8_t *p, size_t n, const char *hint) {
     size_t i;
     (void)self; (void)hint;
+    if (p && n >= 20u + 12u && be32(p) == FCC_CAFF) return be32(p + 8) == FCC_DESC && be32(p + 28) == FCC_ALAC ? 95 : 0;   /* desc jest zawsze pierwszy */
     if (!p || n < 12u || memcmp(p + 4, "ftyp", 4) != 0) return 0;
     for (i = 8; i + 4u <= n; i++) if (p[i] == 'a' && p[i + 1] == 'l' && p[i + 2] == 'a' && p[i + 3] == 'c') return 85;   /* moov widoczny w prefiksie i niesie alac */
     return 50;                                                                    /* ftyp: AAC jest wyzej (60), a jego open odrzuci ALAC; ten open odrzuci reszte */
 }
 
-static maktabasauti_result_t MAKTABASAUTI_CALL alac_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd,
-                                                        maktabasauti_stream_info_t *info, void **state) {
-    uint8_t hd[16]; int64_t at = 0, fsize, m; uint8_t *moov = NULL; size_t moov_n = 0, pay, bend, mp = 0; uint32_t type; alac_t *s = NULL; maktabasauti_result_t r;
-    cfg_t c; uint32_t entry_rate = 0; int found = 0; size_t stbl_s = 0, stbl_e = 0, got = 0; unsigned i;
-    (void)self; *state = NULL;
-    if (!h || !info || !state || !h->alloc || !h->free || !h->seek || !h->read || !h->peek) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    fsize = h->size ? h->size(h->user, rd) : -1;
-    for (;;) {                                                                      /* pudelka najwyzszego poziomu: szukamy moov */
-        uint64_t size; unsigned hl = 8;
-        if (fsize >= 0 && at + 8 > fsize) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
-        if (h->seek(h->user, rd, at, 0) < 0) return MAKTABASAUTI_E_NOT_SEEKABLE;
-        m = h->peek(h->user, rd, hd, 16u);
-        if (m < 0) return (maktabasauti_result_t)m;
-        if (m < 8) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
-        size = be32(hd); type = be32(hd + 4);
-        if (size == 1u) { if (m < 16) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; size = be64(hd + 8); hl = 16; }
-        else if (size == 0u) { if (fsize < 0) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; size = (uint64_t)(fsize - at); }
-        if (size < hl) return MAKTABASAUTI_E_CORRUPT_DATA;
-        if (type == FCC_MOOV) {
-            if (size - hl > MOOV_MAX) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
-            moov_n = (size_t)(size - hl);
-            moov = (uint8_t *)h->alloc(h->user, moov_n ? moov_n : 1u);
-            if (!moov) return MAKTABASAUTI_E_NO_MEMORY;
-            if (h->seek(h->user, rd, at + (int64_t)hl, 0) < 0) { h->free(h->user, moov); return MAKTABASAUTI_E_NOT_SEEKABLE; }
-            while (got < moov_n) {
-                m = h->read(h->user, rd, moov + got, moov_n - got);
-                if (m < 0) { h->free(h->user, moov); return (maktabasauti_result_t)m; }
-                if (m == 0) { h->free(h->user, moov); return MAKTABASAUTI_E_TRUNCATED; }
-                got += (size_t)m;
-            }
-            break;
-        }
-        if (size > (uint64_t)INT64_MAX - (uint64_t)at) return MAKTABASAUTI_E_CORRUPT_DATA;
-        at += (int64_t)size;
-    }
-    memset(&c, 0, sizeof c);
+static maktabasauti_result_t open_moov(alac_t *s, const uint8_t *moov, size_t moov_n, size_t *trak_s, size_t *trak_e, int *frag) {
+    size_t mp = 0, pay, bend, a, e; uint32_t type, entry_rate = 0; maktabasauti_result_t r;
     while (next_box(moov, moov_n, &mp, &type, &pay, &bend)) {                         /* trak -> mdia -> minf -> stbl: pierwsza sciezka alac */
         size_t ms, me, ns, ne, ss, se, ds, de;
         if (type != FCC_TRAK) continue;
         if (!find_child(moov, pay, bend, FCC_MDIA, &ms, &me) || !find_child(moov, ms, me, FCC_MINF, &ns, &ne) || !find_child(moov, ns, ne, FCC_STBL, &ss, &se)) continue;
         if (!find_child(moov, ss, se, FCC_STSD, &ds, &de)) continue;
-        if (stsd_cookie(moov, ds, de, &c, &entry_rate)) { found = 1; stbl_s = ss; stbl_e = se; break; }
+        if (!stsd_cookie(moov, ds, de, &s->c, &entry_rate)) continue;
+        r = check_cfg(&s->c, entry_rate);
+        if (r != MAKTABASAUTI_OK) return r;
+        *trak_s = pay; *trak_e = bend;
+        if (find_child(moov, 0, moov_n, FCC_MVEX, &a, &e) && find_child(moov, ss, se, FCC_STSZ, &ds, &de) && de - ds >= 12u && be32(moov + ds + 8u) == 0) {
+            size_t ts, te, p2 = a; uint32_t t2;                                       /* pusta tabela i mvex: pakiety sa w pudelkach moof */
+            if (!find_child(moov, pay, bend, FCC_TKHD, &ts, &te) || te - ts < 24u) return MAKTABASAUTI_E_CORRUPT_DATA;
+            s->track = be32(moov + ts + (moov[ts] == 1u ? 20u : 12u));
+            while (next_box(moov, e, &p2, &t2, &ts, &te))
+                if (t2 == FCC_TREX && te - ts >= 24u && be32(moov + ts + 4u) == s->track) { s->def_dur = be32(moov + ts + 12u); s->def_size = be32(moov + ts + 16u); }
+            *frag = 1; return MAKTABASAUTI_OK;
+        }
+        return build_index(s, moov, ss, se);
     }
-    if (!found) { h->free(h->user, moov); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
-    if (c.frame_len == 0 || c.frame_len > FRAME_MAX || c.ch < 1u || c.ch > CH_MAX || (c.bits != 16u && c.bits != 20u && c.bits != 24u && c.bits != 32u)
-        || c.kb > 24u) {                                                          /* pb / mb / kb = 0 w strumieniu verbatim (poziom 0): parametry Rice'a nieuzywane */ h->free(h->user, moov); return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; }
-    if (c.rate == 0) c.rate = entry_rate;
-    if (c.rate == 0 || c.rate > 768000u) { h->free(h->user, moov); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
+    return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+}
+static maktabasauti_result_t open_mp4(alac_t *s, int64_t fsize) {
+    const maktabasauti_host_t *h = s->host; uint8_t hd[16], *moov = NULL, *moof; size_t moov_n = 0, trak_s = 0, trak_e = 0; int64_t at = 0, m; int frag = 0; frag_t f = { 0, 0 };
+    maktabasauti_result_t r = MAKTABASAUTI_OK;
+    for (;;) {                                                                      /* pudelka najwyzszego poziomu: moov, a w pliku pofragmentowanym takze kazde moof */
+        uint64_t size; unsigned hl = 8; uint32_t type;
+        if (fsize >= 0 && at + 8 > fsize) { r = frag ? MAKTABASAUTI_OK : MAKTABASAUTI_E_UNSUPPORTED_FORMAT; break; }
+        if (h->seek(h->user, s->rd, at, 0) < 0) { r = frag && fsize < 0 ? MAKTABASAUTI_OK : MAKTABASAUTI_E_NOT_SEEKABLE; break; }
+        m = h->peek(h->user, s->rd, hd, 16u);
+        if (m < 0) { r = (maktabasauti_result_t)m; break; }
+        if (m < 8) { r = frag ? MAKTABASAUTI_OK : MAKTABASAUTI_E_UNSUPPORTED_FORMAT; break; }
+        size = be32(hd); type = be32(hd + 4);
+        if (size == 1u) { if (m < 16) { r = MAKTABASAUTI_E_UNSUPPORTED_FORMAT; break; } size = be64(hd + 8); hl = 16; }
+        else if (size == 0u) { if (fsize < 0) { r = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; break; } size = (uint64_t)(fsize - at); }
+        if (size < hl || size > (uint64_t)INT64_MAX - (uint64_t)at) { r = MAKTABASAUTI_E_CORRUPT_DATA; break; }
+        if ((type == FCC_MOOV && !moov) || (type == FCC_MOOF && frag)) {
+            if (size - hl > MOOV_MAX) { r = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; break; }
+            r = slurp_at(s, at + (int64_t)hl, (size_t)(size - hl), type == FCC_MOOV ? &moov : &moof);
+            if (r != MAKTABASAUTI_OK) { if (type == FCC_MOOF && r == MAKTABASAUTI_E_TRUNCATED) r = MAKTABASAUTI_OK; break; }   /* urwany opis: gramy to, co przed nim */
+            if (type == FCC_MOOV) { moov_n = (size_t)(size - hl); r = open_moov(s, moov, moov_n, &trak_s, &trak_e, &frag); }
+            else { r = add_moof(s, moof, (size_t)(size - hl), (uint64_t)at, &f); h->free(h->user, moof); }
+            if (r != MAKTABASAUTI_OK || !frag) break;
+        }
+        at += (int64_t)size;
+    }
+    if (r == MAKTABASAUTI_OK && frag) { s->total = f.sum; if (!s->npkt) r = MAKTABASAUTI_E_CORRUPT_DATA; }
+    if (r == MAKTABASAUTI_OK) apply_edit(s, moov, moov_n, trak_s, trak_e);
+    if (moov) h->free(h->user, moov);
+    s->container = "mp4";
+    return r;
+}
+
+/* ============================================================== CAF ============================================================== */
+static int caf_cookie(const uint8_t *b, size_t n, cfg_t *c) {
+    size_t ps, pe;
+    if (n >= 12u && be32(b + 4u) == FCC_FRMA) return find_child(b, 0, n, FCC_ALAC, &ps, &pe) && pe - ps >= 28u && parse_cookie(b + ps + 4u, pe - ps - 4u, c);
+    return parse_cookie(b, n, c);
+}
+static maktabasauti_result_t open_caf(alac_t *s, int64_t fsize) {
+    const maktabasauti_host_t *h = s->host; uint8_t hd[44], *kuki = NULL, *pakt = NULL; size_t kuki_n = 0, pakt_n = 0, q; int64_t at = 8, m, data_at = -1; uint64_t data_n = 0, npk = 0, valid = 0, off;
+    uint32_t fixed = 0, fpp = 0, ch = 0, prime = 0; double rate = 0; maktabasauti_result_t r = MAKTABASAUTI_OK; int data_open = 0;
+    for (;;) {
+        uint64_t size; uint32_t type;
+        if (fsize >= 0 && at + 12 > fsize) break;
+        if (h->seek(h->user, s->rd, at, 0) < 0) { if (fsize >= 0 || at == 8) r = MAKTABASAUTI_E_NOT_SEEKABLE; break; }
+        m = h->peek(h->user, s->rd, hd, 44u);
+        if (m < 0) { r = (maktabasauti_result_t)m; break; }
+        if (m < 12) break;
+        type = be32(hd); size = be64(hd + 4u);
+        if (type == FCC_DATA) {
+            if (data_at >= 0) { r = MAKTABASAUTI_E_CORRUPT_DATA; break; }
+            data_at = at + 16;                                                    /* za licznikiem zmian */
+            if (size == UINT64_MAX) { data_open = 1; break; }                       /* -1: do konca pliku, wiec nic juz dalej nie ma */
+            if (size < 4u) { r = MAKTABASAUTI_E_CORRUPT_DATA; break; }
+            data_n = size - 4u;
+        }
+        if (size > (uint64_t)INT64_MAX - (uint64_t)at - 12u) { r = MAKTABASAUTI_E_CORRUPT_DATA; break; }
+        if (at == 8) {
+            uint64_t bits;
+            if (type != FCC_DESC || size < 32u || m < 44) { r = MAKTABASAUTI_E_CORRUPT_DATA; break; }
+            if (be32(hd + 20u) != FCC_ALAC) { r = MAKTABASAUTI_E_UNSUPPORTED_FORMAT; break; }
+            bits = be64(hd + 12u); memcpy(&rate, &bits, sizeof rate);
+            fixed = be32(hd + 28u); fpp = be32(hd + 32u); ch = be32(hd + 36u);
+        } else if ((type == FCC_KUKI && !kuki) || (type == FCC_PAKT && !pakt)) {
+            if (size > (type == FCC_KUKI ? (uint64_t)65536u : (uint64_t)PACKETS_MAX * 5u + 24u)) { r = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; break; }
+            r = slurp_at(s, at + 12, (size_t)size, type == FCC_KUKI ? &kuki : &pakt);
+            if (r != MAKTABASAUTI_OK) break;
+            if (type == FCC_KUKI) kuki_n = (size_t)size; else pakt_n = (size_t)size;
+        }
+        at += 12 + (int64_t)size;
+    }
+    if (r == MAKTABASAUTI_OK && (!kuki || data_at < 0 || !caf_cookie(kuki, kuki_n, &s->c))) r = MAKTABASAUTI_E_CORRUPT_DATA;
+    if (r == MAKTABASAUTI_OK) r = check_cfg(&s->c, rate >= 1.0 && rate <= 768000.0 ? (uint32_t)rate : 0u);
+    if (r == MAKTABASAUTI_OK && (ch != s->c.ch || fpp != s->c.frame_len)) r = MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    if (r == MAKTABASAUTI_OK && pakt) {
+        if (pakt_n < 24u) r = MAKTABASAUTI_E_CORRUPT_DATA;
+        else { npk = be64(pakt); valid = be64(pakt + 8u); prime = be32(pakt + 16u); }
+        if (r == MAKTABASAUTI_OK && (npk == 0 || npk > PACKETS_MAX || prime > s->c.frame_len * 2u || valid == 0 || valid > npk * s->c.frame_len - (prime < npk * s->c.frame_len ? prime : 0u)))
+            r = MAKTABASAUTI_E_CORRUPT_DATA;
+    } else if (r == MAKTABASAUTI_OK) {
+        if (!fixed || data_open) r = at > 8 && fsize >= 0 && at > fsize ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_E_CORRUPT_DATA;     /* bez tabeli rozmiary nie sa znane (pakt bywa za danymi) */
+        else { npk = data_n / fixed; valid = npk * s->c.frame_len; if (npk == 0 || npk > PACKETS_MAX) r = MAKTABASAUTI_E_CORRUPT_DATA; }
+    }
+    for (q = 24u, off = (uint64_t)data_at; r == MAKTABASAUTI_OK && s->npkt < npk; ) {
+        uint32_t z = fixed;
+        if (!fixed) {                                                            /* liczba 7-bitowymi grupami, najstarsze najpierw */
+            unsigned k = 0; uint8_t v;
+            do { if (q >= pakt_n || ++k > 5u) { r = MAKTABASAUTI_E_CORRUPT_DATA; break; } v = pakt[q++]; z = (z << 7) | (v & 0x7fu); } while (v & 0x80u);
+            if (r != MAKTABASAUTI_OK) break;
+        }
+        if (!data_open && off + z - (uint64_t)data_at > data_n) { r = MAKTABASAUTI_E_CORRUPT_DATA; break; }
+        r = push_packet(s, off, z); off += z;
+    }
+    if (kuki) h->free(h->user, kuki);
+    if (pakt) h->free(h->user, pakt);
+    s->total = valid; s->lead = prime; s->container = "caf";
+    return r;
+}
+
+static maktabasauti_result_t MAKTABASAUTI_CALL alac_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd,
+                                                        maktabasauti_stream_info_t *info, void **state) {
+    static const uint32_t masks[CH_MAX] = { 0x4u, 0x3u, 0x7u, 0x107u, 0x37u, 0x3fu, 0x13fu, 0xffu };      /* uklady ALAC w kolejnosci wyjsciowej map_tab (bity jak w WAVE) */
+    uint8_t hd[4]; alac_t *s; maktabasauti_result_t r; const cfg_t *c; unsigned i; int64_t m, fsize;
+    (void)self;
+    if (!h || !info || !state || !h->alloc || !h->free || !h->seek || !h->read || !h->peek) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    *state = NULL;
+    fsize = h->size ? h->size(h->user, rd) : -1;
+    if (h->seek(h->user, rd, 0, 0) < 0) return MAKTABASAUTI_E_NOT_SEEKABLE;
+    m = h->peek(h->user, rd, hd, 4u);
+    if (m < 0) return (maktabasauti_result_t)m;
+    if (m < 4) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     s = (alac_t *)h->alloc(h->user, sizeof *s);
-    if (!s) { h->free(h->user, moov); return MAKTABASAUTI_E_NO_MEMORY; }
+    if (!s) return MAKTABASAUTI_E_NO_MEMORY;
     memset(s, 0, sizeof *s);
-    s->host = h; s->rd = rd; s->c = c;
-    for (i = 0; i < c.ch; i++) s->map[i] = map_tab[c.ch - 1u][i];
-    r = build_index(s, moov, stbl_s, stbl_e);
-    h->free(h->user, moov);
+    s->host = h; s->rd = rd; c = &s->c;
+    r = be32(hd) == FCC_CAFF ? open_caf(s, fsize) : open_mp4(s, fsize);
     if (r != MAKTABASAUTI_OK) { alac_free(s); return r; }
-    s->buf_cap = (size_t)c.frame_len * c.ch * 4u + 4096u;
+    for (i = 0; i < c->ch; i++) s->map[i] = map_tab[c->ch - 1u][i];
+    s->buf_cap = (size_t)c->frame_len * c->ch * 4u + 4096u;
     for (i = 0; i < 2u; i++) {
-        s->mix[i] = (int32_t *)h->alloc(h->user, (size_t)c.frame_len * sizeof(int32_t));
-        s->ex[i] = (uint32_t *)h->alloc(h->user, (size_t)c.frame_len * sizeof(uint32_t));
+        s->mix[i] = (int32_t *)h->alloc(h->user, (size_t)c->frame_len * sizeof(int32_t));
+        s->ex[i] = (uint32_t *)h->alloc(h->user, (size_t)c->frame_len * sizeof(uint32_t));
         if (!s->mix[i] || !s->ex[i]) { alac_free(s); return MAKTABASAUTI_E_NO_MEMORY; }
     }
-    s->pred = (int32_t *)h->alloc(h->user, (size_t)c.frame_len * sizeof(int32_t));
-    s->pcm = (int32_t *)h->alloc(h->user, (size_t)c.frame_len * c.ch * sizeof(int32_t));
+    s->pred = (int32_t *)h->alloc(h->user, (size_t)c->frame_len * sizeof(int32_t));
+    s->pcm = (int32_t *)h->alloc(h->user, (size_t)c->frame_len * c->ch * sizeof(int32_t));
     s->buf = (uint8_t *)h->alloc(h->user, s->buf_cap);
     if (!s->pred || !s->pcm || !s->buf) { alac_free(s); return MAKTABASAUTI_E_NO_MEMORY; }
+    s->next_pkt = (uint32_t)(s->lead / c->frame_len); s->skip = s->lead % c->frame_len;
     memset(info, 0, sizeof *info);
     info->struct_size = sizeof *info;
-    info->sample_rate = c.rate; info->channels = c.ch;
-    info->channel_mask = c.ch == 1u ? MAKTABASAUTI_LAYOUT_MONO : (c.ch == 2u ? MAKTABASAUTI_LAYOUT_STEREO : 0u);
-    info->native_format = MAKTABASAUTI_FORMAT_F32; info->bits_per_sample = c.bits;
+    info->sample_rate = c->rate; info->channels = c->ch;
+    info->channel_mask = c->ch == 1u ? MAKTABASAUTI_LAYOUT_MONO : (c->ch == 2u ? MAKTABASAUTI_LAYOUT_STEREO : masks[c->ch - 1u]);
+    info->native_format = MAKTABASAUTI_FORMAT_F32; info->bits_per_sample = c->bits;
     info->total_frames = s->total;
     info->flags = MAKTABASAUTI_STREAM_SEEKABLE | MAKTABASAUTI_STREAM_LOSSLESS;
     strncpy(info->codec_name, "alac", sizeof info->codec_name - 1u);
-    strncpy(info->container_name, "mp4", sizeof info->container_name - 1u);
+    strncpy(info->container_name, s->container, sizeof info->container_name - 1u);
     *state = s;
     return MAKTABASAUTI_OK;
 }
@@ -448,6 +663,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL alac_read(void *state, void *dst,
     size_t done = 0; maktabasauti_result_t r = MAKTABASAUTI_OK;
     *frames = 0;
     if (s->pend != MAKTABASAUTI_OK) return s->pend;
+    if ((uint64_t)n > s->total - s->at) { n = (size_t)(s->total - s->at); if (!n) return MAKTABASAUTI_EOF; }
     while (done < n) {
         size_t take, i;
         if (s->pos >= s->pkt_frames) {
@@ -464,7 +680,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL alac_read(void *state, void *dst,
         for (i = 0; i < take * ch; i++) o[(done * ch) + i] = (float)s->pcm[(size_t)s->pos * ch + i] * scale;
         s->pos += (uint32_t)take; done += take;
     }
-    *frames = done;
+    *frames = done; s->at += done;
     if (done) { if (r != MAKTABASAUTI_OK && r != MAKTABASAUTI_EOF) s->pend = r; return MAKTABASAUTI_OK; }
     if (r != MAKTABASAUTI_OK && r != MAKTABASAUTI_EOF) s->pend = r;
     return r;
@@ -474,8 +690,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL alac_seek(void *state, uint64_t f
     alac_t *s = (alac_t *)state; (void)flags;
     if (frame > s->total) return MAKTABASAUTI_E_OUT_OF_RANGE;
     if (frame == s->total) { s->next_pkt = s->npkt; s->pos = s->pkt_frames = 0; s->skip = 0; }
-    else { s->next_pkt = (uint32_t)(frame / s->c.frame_len); s->skip = frame % s->c.frame_len; s->pos = s->pkt_frames = 0; }
-    s->pend = MAKTABASAUTI_OK; *actual = frame;
+    else { s->next_pkt = (uint32_t)((frame + s->lead) / s->c.frame_len); s->skip = (frame + s->lead) % s->c.frame_len; s->pos = s->pkt_frames = 0; }
+    s->pend = MAKTABASAUTI_OK; s->at = frame; *actual = frame;
     return MAKTABASAUTI_OK;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL alac_reset(void *state) { uint64_t a; return alac_seek(state, 0, 0, &a); }
@@ -483,7 +699,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL alac_flush(void *state) { ((alac_
 static void MAKTABASAUTI_CALL alac_close(void *state) { if (state) alac_free((alac_t *)state); }
 
 const maktabasauti_codec_t maktabasauti_alac_desc = {
-    sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "alac", "Apple Lossless (ALAC) in MP4 / M4A", "maktabasauti_alac",
+    sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "alac", "Apple Lossless (ALAC) in MP4 / M4A and CAF", "maktabasauti_alac",
     MAKTABASAUTI_CODEC_FLAG_NEEDS_SEEKABLE_INPUT | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, 0, NULL,
     alac_probe, alac_open, alac_read, alac_seek, alac_reset, alac_flush, NULL, NULL, NULL, alac_close, { NULL }, { NULL }
 };
