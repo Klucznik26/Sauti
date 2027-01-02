@@ -707,6 +707,42 @@ static void test_mixed(void) {       /* blok 2 ciagnie kodek ostatniego bloku da
         b8(&x, 0); check_pcm(&x, &e, kind ? "ADPCM, PCM (block 9), continuation" : "ADPCM, PCM (block 1), continuation", 1, 0); free(x.b); free(e.p);
     }
 }
+/* G.711 w bloku 9 (kodeki 6 i 7): wszystkie 256 kodow, mono i stereo, ciag dalszy w bloku 2, powrot do PCM.  Model: wartosci progowe z tablic ITU-T G.711 wypisane recznie (poczatek i krok segmentu). */
+static int law_model(unsigned law, unsigned c) {
+    static const int a_base[8] = { 8, 264, 528, 1056, 2112, 4224, 8448, 16896 }, a_step[8] = { 16, 16, 32, 64, 128, 256, 512, 1024 };
+    static const int u_base[8] = { 0, 132, 396, 924, 1980, 4092, 8316, 16764 }, u_step[8] = { 8, 16, 32, 64, 128, 256, 512, 1024 };
+    const unsigned x = law == 6u ? c ^ 0x55u : 255u - c, seg = (x / 16u) % 8u, m = x % 16u;
+    const int v = law == 6u ? a_base[seg] + (int)m * a_step[seg] : u_base[seg] + (int)m * u_step[seg];
+    return (law == 6u) == (x >= 128u) ? v : -v;
+}
+static void test_law(void) {
+    unsigned law, ch, c, mode;
+    for (law = 6; law <= 7; law++) for (ch = 1; ch <= 2; ch++) for (mode = 0; mode < 2; mode++) {
+        Buf x = { 0 }; static float e[1024], o[1400]; size_t n = 0, got = 0; Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r; maktabasauti_stream_info_t info; char what[64];
+        snprintf(what, sizeof what, "G.711 law %u, %u ch, %s", law, ch, mode ? "seekable" : "streaming");
+        voc_begin(&x);
+        voc_hdr(&x, 9, 12u + 256u); l32(&x, 8000); b8(&x, 8); b8(&x, ch); l16(&x, law); l32(&x, 0);
+        for (c = 0; c < 256; c++) { b8(&x, c); e[n++] = (float)law_model(law, c) / 32768.0f; }
+        voc_hdr(&x, 2, 256u);
+        for (c = 0; c < 256; c++) { b8(&x, 255u - c); e[n++] = (float)law_model(law, 255u - c) / 32768.0f; }
+        voc_hdr(&x, 9, 12u + 4u); l32(&x, 8000); b8(&x, 8); b8(&x, ch); l16(&x, 0); l32(&x, 0);
+        for (c = 0; c < 4; c++) { b8(&x, 64u * c); e[n++] = ((float)(64 * (int)c) - 128.0f) / 128.0f; }
+        voc_hdr(&x, 2, 4u);                                                                         /* po PCM blok 2 znaczy PCM, nie G.711 */
+        for (c = 0; c < 4; c++) { b8(&x, 1u + c); e[n++] = ((float)(1 + (int)c) - 128.0f) / 128.0f; }
+        b8(&x, 0);
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x.b; s.n = x.n; s.seekable = (int)mode; s.size_known = (int)mode; s.max_chunk = 7;
+        r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "%s: open %d", what, (int)r);
+        if (d) {
+            memset(&info, 0, sizeof info); info.struct_size = sizeof info; (void)maktabasauti_decoder_get_info(d, &info);
+            CHECK(!strcmp(info.codec_name, law == 6u ? "g711-alaw" : "g711-ulaw") && !(info.flags & MAKTABASAUTI_STREAM_LOSSLESS), "%s: info %s", what, info.codec_name);
+            r = drain(d, o, ch, sizeof o / sizeof o[0] / ch, 11, &got);
+            CHECK(r == MAKTABASAUTI_EOF && got * ch == n && same(o, e, n), "%s: %d, %zu of %zu samples", what, (int)r, got * ch, n);
+            if (mode) { uint64_t at = 0; r = maktabasauti_decoder_seek(d, 200 / ch, 0, &at); CHECK(r == MAKTABASAUTI_OK, "%s: seek %d", what, (int)r); r = drain(d, o, ch, sizeof o / sizeof o[0] / ch, 11, &got); CHECK(got * ch == n - 200 && same(o, e + 200, n - 200), "%s: after seek", what); }
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0 && m.bad == 0, "%s: leak", what); free(x.b);
+    }
+}
 static void test_repeat(void) {
     static const unsigned counts[] = { 0, 1, 2, 7, 300, 0xffff }; unsigned c, adp;
     for (adp = 0; adp < 2; adp++) for (c = 0; c < 6; c++) {
@@ -778,7 +814,7 @@ int main(void) {
         test_mutations(c, names[i], 80);
         free(ref.pcm);
     }
-    test_block_matrix(); test_block_limit(); test_parts(); test_unsupported_blocks(); test_adpcm(); test_mixed(); test_repeat(); test_real(); test_memory(); test_hostile_random();
+    test_block_matrix(); test_block_limit(); test_parts(); test_unsupported_blocks(); test_adpcm(); test_mixed(); test_law(); test_repeat(); test_real(); test_memory(); test_hostile_random();
     for (i = 0; i < nc; i++) free(cases[i].b);
     printf("VOC streaming: %s (%d failures)\n", g_failures ? "FAIL" : "PASS", g_failures);
     return g_failures ? 1 : 0;
