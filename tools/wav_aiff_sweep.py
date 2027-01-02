@@ -22,6 +22,10 @@ for ci,(codec,fmt) in enumerate(codecs):
             if u.returncode or not os.path.exists('o.f32'):
                 bad+=1;print('FAIL',codec,fmt,ch,rate,(u.stdout+u.stderr).strip()[-70:]);continue
             a=np.fromfile('o.f32','<f4');b=np.fromfile('ref.f32','<f4')
+            if codec in ('adpcm_ms','adpcm_ima_wav'):            # FFmpeg also returns the padding of the last block; the decoder must stop at the source length (fact)
+                oc=min(ch,2)                                     # these encoders take 1 or 2 channels, FFmpeg mixes the rest down to stereo
+                if len(a)!=n*oc or len(b)<n*oc: bad+=1;print('LENGTH',codec,fmt,ch,rate,len(a)//oc,'source',n);continue
+                b=b[:n*oc]
             if len(a)!=len(b) or (len(a) and np.max(np.abs(a-b))>1e-6):
                 bad+=1;print('MISMATCH',codec,fmt,ch,rate,len(a)//ch,len(b)//ch,float(np.max(np.abs(a[:min(len(a),len(b))]-b[:min(len(a),len(b))]))) if min(len(a),len(b)) else None)
             os.remove('o.f32')
