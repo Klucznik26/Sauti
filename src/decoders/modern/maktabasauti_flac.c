@@ -87,7 +87,7 @@ typedef struct {
     uint8_t *buf; size_t cap, at, have, need;
     uint64_t in_pos;                              /* przesuniecie wejscia tuz za ostatnim bajtem w buforze posrednim */
     int64_t size;
-    int seekable, can_seek, eof, fast;
+    int seekable, can_seek, eof, fast, even;      /* even: min = max block size, so the number of a fixed-size frame gives its first sample */
     maktabasauti_result_t input_error;
     SautiFlacFormat fmt;
     int64_t *pcm;
@@ -239,12 +239,58 @@ static maktabasauti_result_t MAKTABASAUTI_CALL flac_read(void *state, void *dst,
     return MAKTABASAUTI_OK;
 }
 
+/* The first complete frame (both CRCs pass) that starts in [from, end): 1 = found, 0 = none, < 0 = input error.  Overwrites the buffers. */
+static int find_frame(flac_t *v, uint64_t from, uint64_t end, uint64_t *where, uint64_t *sample) {
+    int64_t r = v->host->seek(v->host->user,v->rd,(int64_t)from,0);
+    size_t have = 0;
+    if (r < 0) return (int)r;
+    while (have < v->need && (r = v->host->read(v->host->user,v->rd,v->buf+have,v->need-have)) != 0) {      /* need: two of the largest frames, so a whole one fits behind any offset */
+        if (r < 0) return (int)r;
+        have += (size_t)r;
+    }
+    for (size_t at = 0; at+2u <= have && from+at < end; at++) {
+        SautiFlacFrame frame;
+        if (v->buf[at] != 0xffu || (v->buf[at+1] & 0xfeu) != 0xf8u || sauti_flac_frame(v->buf+at,have-at,&v->fmt,v->pcm,&frame)) continue;
+        if (!frame.variable && (!v->even || frame.number > v->total/v->fmt.max_block)) return 0;
+        *sample = frame.variable ? frame.number : frame.number*v->fmt.max_block;
+        *where = from+at;
+        return 1;
+    }
+    return 0;
+}
+/* Bisection over the file: *byte and *sample become a frame at or before `frame`.  Streams whose first frame is not sample 0 (cut out of a longer one) keep the start: there the
+ * numbers do not say where a frame is, and the caller decodes from the beginning. */
+static maktabasauti_result_t nearest_frame(flac_t *v, uint64_t frame, uint64_t *byte, uint64_t *sample) {
+    uint64_t hi, at = 0, first = 0;
+    int r;
+    if (v->size <= 0 || (uint64_t)v->size <= v->first || frame/4u < v->fmt.max_block) return MAKTABASAUTI_OK;
+    hi = (uint64_t)v->size;
+    r = find_frame(v,v->first,v->first+1u,&at,&first);
+    if (r <= 0 || first) return r < 0 ? (maktabasauti_result_t)r : MAKTABASAUTI_OK;
+    while (hi-*byte > v->need && frame-*sample > 2u*(uint64_t)v->fmt.max_block) {
+        const uint64_t middle = *byte+(hi-*byte)/2u;
+        r = find_frame(v,middle,hi,&at,&first);
+        if (r < 0) return (maktabasauti_result_t)r;
+        if (r && first <= frame && first > *sample) { *byte = at; *sample = first; }
+        else hi = middle;
+    }
+    return MAKTABASAUTI_OK;
+}
+
 static maktabasauti_result_t flac_goto(flac_t *v, uint64_t frame) {
-    int64_t r = v->host->seek(v->host->user,v->rd,(int64_t)v->first,0);
+    uint64_t byte = v->first, sample = 0;
+    int64_t r = nearest_frame(v,frame,&byte,&sample);
+    if (r < 0) {                                                  /* a blocked or failing input: the buffers hold a probe, so the state goes back to the start and the caller seeks again */
+        v->at = v->have = v->count = v->index = v->eof = 0;
+        v->pos = 0; v->md5_on = 0;
+        (void)v->host->seek(v->host->user,v->rd,(int64_t)v->first,0);
+        return (maktabasauti_result_t)r;
+    }
+    r = v->host->seek(v->host->user,v->rd,(int64_t)byte,0);
     if (r < 0) return (maktabasauti_result_t)r;
     v->at = v->have = v->count = v->index = v->eof = 0;
     v->pend = MAKTABASAUTI_OK;
-    v->pos = 0;
+    v->pos = sample;
     v->md5_on = v->md5_known && frame == 0;                       /* after a seek the sum would not cover the whole stream */
     md5_start(&v->md5);
     while (v->pos < frame) {
@@ -313,6 +359,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL flac_open(const maktabasauti_code
     v->total = si[21]&15;
     for (unsigned i = 22; i < 26; i++) v->total = v->total*256+si[i];
     v->fmt = (SautiFlacFormat){rate,ch,bps,maxbs,v->total};
+    v->even = si[8]*256u+si[9] == maxbs;
     v->pcm = h->alloc(h->user,maxbs*ch*sizeof(int64_t));
     if (!v->pcm) { free_all(h,v); return MAKTABASAUTI_E_NO_MEMORY; }
     uint8_t tmp[512];

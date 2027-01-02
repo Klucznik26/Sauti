@@ -29,6 +29,11 @@ Implementacja przenośna znajduje się w `src/portable/sauti_flac_predict_portab
   podramki verbatim. Test porównuje liczby całkowite przed konwersją do F32.
 - `make test-maktabasauti-flac-stream` obejmuje odczyt, przewijanie, blokady,
   uszkodzenia i limit pamięci dla długiego źródła.
+- Przewijanie (od 2027-01-02) szuka ramki połówkowo po numerach ramek albo próbek i
+  sprawdza ją sumami CRC; wynik jest identyczny z dekodowaniem od początku. Strumień,
+  którego numery nie zaczynają się od zera (wycięty z dłuższego), jest jak dotąd
+  dekodowany od początku. `make test-flac-seek` sprawdza oba przypadki, zmienną długość
+  bloku, uszkodzenia, blokady wejścia i ilość przeczytanych danych.
 - `make PORTABLE=1 OBJDIR=build_portable test-flac-subframe test-flac-frame test-maktabasauti-flac-stream`
   powtarza testy z przenośnym rdzeniem.
 - `make build/maktabasauti_cli` i `python3 -I tools/flac_sweep.py 70` porównują

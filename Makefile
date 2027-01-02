@@ -2960,6 +2960,11 @@ $(OBJDIR)/test_maktabasauti_voc_stream: tests/test_maktabasauti_voc_stream.c $(M
 .PHONY: test-maktabasauti-voc-stream
 test-maktabasauti-voc-stream: $(OBJDIR)/test_maktabasauti_voc_stream
 	ASAN_OPTIONS=allocator_may_return_null=1 ./$(OBJDIR)/test_maktabasauti_voc_stream
+$(OBJDIR)/test_flac_seek: tests/test_flac_seek.c src/decoders/modern/maktabasauti_flac.c $(wildcard $(FLAC_CORE_DIR)/*.c) $(FLAC_PREDICT) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ $(filter %.c %.o,$^) -lm -no-pie
+.PHONY: test-flac-seek
+test-flac-seek: $(OBJDIR)/test_flac_seek
+	./$(OBJDIR)/test_flac_seek
 $(OBJDIR)/test_maktabasauti_flac_stream: tests/test_maktabasauti_flac_stream.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_flac_stream.c $(MKS_DEPS) -lm -lpthread -no-pie
 .PHONY: test-maktabasauti-flac-stream
