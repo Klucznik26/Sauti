@@ -342,6 +342,53 @@ static void test_open_oom(const Fx *f) {
     CHECK(0, "unexpected allocation count");
 }
 
+/* STREAMINFO MD5: a wrong sum is E_CORRUPT_DATA after the last frame, an absent one (zeros) and a seek switch the check off, a reset switches it on again */
+static void test_md5(const Fx *f, const Ref *ref, const char *name) {
+    int kind, seekable; float *out = (float *)malloc((ref->frames + 4096) * ref->ch * sizeof(float)); uint8_t *b = (uint8_t *)malloc(f->n);
+    for (kind = 0; kind < 3; kind++) for (seekable = 0; seekable < 2; seekable++) {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; size_t got = 0; uint64_t act; maktabasauti_result_t r; const maktabasauti_result_t end = kind == 1 ? MAKTABASAUTI_E_CORRUPT_DATA : MAKTABASAUTI_EOF;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); memcpy(b, f->b, f->n);
+        if (kind == 1) b[41] ^= 1; else if (kind == 2) memset(b + 26, 0, 16);
+        s.data = b; s.n = f->n; s.seekable = seekable; s.size_known = seekable;
+        r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "%s md5 %d: open %d", name, kind, (int)r); if (!d) continue;
+        r = drain(d, out, ref->ch, ref->frames + 4096, 777, &got);
+        CHECK(r == end && got == ref->frames && same(out, ref->pcm, got * ref->ch), "%s md5 %d: end %d, %zu frames", name, kind, (int)r, got);
+        r = maktabasauti_decoder_read(d, out, 5, MAKTABASAUTI_FORMAT_F32, &got); CHECK(r == end && !got, "%s md5 %d: the end must stay (%d)", name, kind, (int)r);
+        if (seekable && maktabasauti_decoder_seek(d, 1000, MAKTABASAUTI_SEEK_EXACT, &act) == MAKTABASAUTI_OK) {
+            r = drain(d, out, ref->ch, ref->frames + 4096, 777, &got); CHECK(r == MAKTABASAUTI_EOF && got == ref->frames - 1000, "%s md5 %d: after a seek: %d", name, kind, (int)r);
+            CHECK(maktabasauti_decoder_reset(d) == MAKTABASAUTI_OK, "reset"); r = drain(d, out, ref->ch, ref->frames + 4096, 500, &got);
+            CHECK(r == end && got == ref->frames, "%s md5 %d: after a reset: %d", name, kind, (int)r);
+        }
+        maktabasauti_decoder_close(d); CHECK(!m.live, "leak");
+    }
+    free(out); free(b);
+}
+/* a Vorbis comment block put right behind STREAMINFO */
+static uint64_t mask_of(const Fx *f, const char *const *notes, unsigned count, const char *vendor, size_t cut) {
+    uint8_t *b = (uint8_t *)malloc(f->n + 8192); size_t n = 46, k; unsigned i; Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_stream_info_t info; maktabasauti_result_t r; uint64_t mask = ~0ull;
+    memcpy(b, f->b, 42); b[4] &= 0x7f;
+#define LE(v) do { const uint32_t x_ = (uint32_t)(v); b[n++] = (uint8_t)x_; b[n++] = (uint8_t)(x_ >> 8); b[n++] = (uint8_t)(x_ >> 16); b[n++] = (uint8_t)(x_ >> 24); } while (0)
+    LE(strlen(vendor)); memcpy(b + n, vendor, strlen(vendor)); n += strlen(vendor); LE(count);
+    for (i = 0; i < count; i++) { LE(strlen(notes[i])); memcpy(b + n, notes[i], strlen(notes[i])); n += strlen(notes[i]); }
+#undef LE
+    n -= cut; k = n - 46;
+    b[42] = (uint8_t)(4u | (f->b[4] & 0x80u)); b[43] = (uint8_t)(k >> 16); b[44] = (uint8_t)(k >> 8); b[45] = (uint8_t)k; memcpy(b + n, f->b + 42, f->n - 42);
+    memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = b; s.n = n + f->n - 42; s.max_chunk = count & 1 ? 3 : 0;
+    r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "comment block: open %d", (int)r);
+    if (d) { size_t got = 0; float two[64]; info.struct_size = sizeof info; (void)maktabasauti_decoder_get_info(d, &info); mask = info.channel_mask; r = maktabasauti_decoder_read(d, two, 8, MAKTABASAUTI_FORMAT_F32, &got); CHECK(r == MAKTABASAUTI_OK && got == 8, "comment block: read %d", (int)r); maktabasauti_decoder_close(d); }
+    CHECK(!m.live, "leak"); free(b); return mask;
+}
+static void test_mask(const Fx *st) {
+#define K "WAVEFORMATEXTENSIBLE_CHANNEL_MASK="
+    static const struct { const char *note; uint64_t want; } one[] = { { K "0x3", 3 }, { K "0x600", 0x600 }, { "waveformatextensible_channel_mask=0X30", 0x30 }, { K "0x00000024", 0x24 }, { K "0x28000", 0x28000 }, { K "0xC0", 0xc0 }, { K "0xa0", 0xa0 },
+        { K "0x0", 0 }, { K "0x4", 0 }, { K "0x7", 3 }, { K "0x", 3 }, { K "600", 3 }, { K "0x6g0", 3 }, { K "0x40001", 3 }, { K "0x000000600", 3 }, { K, 3 }, { "XAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x600", 3 }, { "TITLE=0x600", 3 }, { "", 3 } };
+    const char *many[] = { "ARTIST=someone with a name longer than the forty eight bytes the parser keeps of it", "", K "0x600", "TITLE=x" }; unsigned i; uint64_t g;
+    for (i = 0; i < sizeof one / sizeof *one; i++) { g = mask_of(st, &one[i].note, 1, "v", 0); CHECK(g == one[i].want, "mask \"%s\": %llx, expected %llx", one[i].note, (unsigned long long)g, (unsigned long long)one[i].want); }
+    CHECK(mask_of(st, many, 4, "reference encoder", 0) == 0x600 && mask_of(st, many, 4, "", 0) == 0x600, "the mask among other comments");
+    CHECK(mask_of(st, many, 0, "", 0) == 3 && mask_of(st, many, 3, "v", 1) == 3, "no comments; a comment cut by the end of its block");
+#undef K
+}
+
 int main(void) {
     static const char *const files[] = { "flac_st16.flac", "flac_st16_small.flac", "flac_st16_big.flac", "flac_mono16.flac", "flac_st24.flac", "flac_st16_meta.flac", "flac_st16_streamed.flac" };
     size_t i; Fx fx[7]; Ref ref[7];
@@ -357,7 +404,9 @@ int main(void) {
         if (!streamed) { test_seek(&fx[i], &ref[i], files[i]); test_truncation(&fx[i], &ref[i], 1, files[i]); }
         else test_truncation(&fx[i], &ref[i], 0, files[i]);
         if (i != 5) test_hostile(&fx[i]);
+        test_md5(&fx[i], &ref[i], files[i]);
     }
+    test_mask(&fx[0]);
     test_open_oom(&fx[0]);
     test_memory(&fx[6], "streamed st16 (maxbs 4096)", (size_t)256 << 10);
     test_streaminfo_fields(); test_tiny_and_probe();

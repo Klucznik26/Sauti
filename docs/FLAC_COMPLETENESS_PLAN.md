@@ -56,8 +56,11 @@ Wersja freeware wymaga uwzględnienia licencji tych składników przy pakowaniu.
 ## Ograniczenia
 
 Publiczne wyjście F32 może zaokrąglać najniższe bity 32-bitowych próbek.
-Dekoder korzysta ze standardowej kolejności kanałów FLAC. Pomija dodatkowe
-metadane, w tym niestandardowe maski kanałów. Kontrola integralności obejmuje
-CRC ramek. Nie porównuje sumy MD5 całego nagrania z polem STREAMINFO.
+Układ kanałów pochodzi z komentarza `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, a gdy go
+nie ma lub jest błędny, ze standardowej kolejności FLAC. Maska z mniejszą liczbą
+głośników niż kanałów daje układ nieokreślony. Pozostałe metadane są pomijane.
+Oprócz CRC ramek porównywana jest suma MD5 całego nagrania: niezgodność daje
+`E_CORRUPT_DATA` po ostatniej ramce. Przewinięcie wyłącza tę kontrolę do chwili
+powrotu na początek, a plik bez sumy (same zera) nie jest sprawdzany.
 Przewijanie strumieniowe wymaga znanej długości i dekoduje od początku.
 Bufor skompresowanej ramki ma limit zależny od rozmiaru bloku.
