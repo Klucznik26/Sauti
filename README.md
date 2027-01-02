@@ -42,15 +42,19 @@ i regresję pięciu rodzin; nie jest potwierdzeniem pełnej zgodności brzmienia
 The core remains independent of PipeWire, SDL2, Wayland and operating-system
 calls. There is no native AyoOS/Windows audio adapter yet.
 
-## Creative VOC (initial PCM support)
+## Creative VOC (PCM, Creative ADPCM, repeats)
 
 The native decoder accepts Creative Voice File blocks 1/2 (8-bit PCM),
 3 (silence), 8 (extended mono/stereo PCM), and 9 (8-bit unsigned or
 16-bit signed little-endian PCM). It supports multiple chunks and seeking.
-Files with Creative ADPCM, repeat blocks (6/7), unknown audio codecs,
-incompatible sample rates, or invalid/truncated headers are rejected
-instead of guessed. The Linux audio browser accepts .voc files.
-Run `make test-voc` for the bounded parser/PCM regression.
+The streaming module also decodes Creative ADPCM (4, 2.6 and 2 bit, mono)
+with exact seeking, and repeat blocks (6/7) on seekable inputs; an endless
+repeat plays once. Unknown audio codecs, incompatible sample rates, or
+invalid/truncated headers are rejected instead of guessed. The Linux audio browser accepts .voc files.
+Run `make test-voc` for the bounded parser/PCM regression and
+`make test-maktabasauti-voc-stream` for the streaming module. `VOC_BBC=<dir>`
+adds a check on one recording in three compressions (`BBC_2BIT.VOC`,
+`BBC_3BIT.VOC`, `BBC_4BIT.VOC` from the FFmpeg FATE samples).
 
 ## AAC, Ogg, WebM, ALAC and AIFF
 

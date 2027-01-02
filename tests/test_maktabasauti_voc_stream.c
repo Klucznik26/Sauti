@@ -6,8 +6,9 @@
  *   2. E_WOULD_BLOCK w kazdym numerze wywolania wejscia po otwarciu oraz przy otwarciu (wejscie przewijalne);
  *   3. seek dokladny (losowe cele, granice czesci, do tylu i do przodu), reset, poza koniec = E_OUT_OF_RANGE bez zmiany stanu;
  *   4. urwane dane na KAZDEJ dlugosci: ramki do miejsca ucięcia dokladnie jak w niezaleznym modelu, potem EOF (granica bloku) albo E_TRUNCATED;
- *   5. czesci: 16384 czesci (jak dawniej) przyjete, 16385 odrzucone przy wejsciu przewijalnym, a w trybie strumieniowym przyjete; bloki powtorzen / ADPCM / nieznane = czysty blad;
- *   6. pamiec: ~100 MB bez rozmiaru, szczyt < 64 KiB; mutacje naglowkow: wszystko, co przyjmuje dawny adapter, przyjmuje tez modul z tym samym PCM (oba tryby). */
+ *   5. czesci: 16384 czesci (jak dawniej) przyjete, 16385 odrzucone przy wejsciu przewijalnym, a w trybie strumieniowym przyjete; bloki i kodeki nieznane = czysty blad;
+ *   6. pamiec: ~100 MB bez rozmiaru, szczyt < 64 KiB; mutacje naglowkow: wszystko, co przyjmuje dawny adapter, przyjmuje tez modul z tym samym PCM (oba tryby);
+ *   7. Creative ADPCM (4; 2,6; 2 bity) i powtorzenia: niezalezny model z wypisanymi tablicami krokow, wartosci policzone recznie, seek, uciecia, E_WOULD_BLOCK; opcjonalnie nagrania z karty (VOC_BBC=katalog). */
 #define _POSIX_C_SOURCE 200809L
 #include "maktabasauti/maktabasauti.h"
 #include "maktabasauti/maktabasauti_codec.h"
@@ -321,7 +322,7 @@ static void test_block_limit(void) {
     }
 }
 static void test_unsupported_blocks(void) {
-    static const unsigned types[] = { 6, 7, 10, 11, 100, 255 }; size_t k; static float out[4096];
+    static const unsigned types[] = { 7, 10, 11, 100, 255 }; size_t k; static float out[4096];
     for (k = 0; k < sizeof types / sizeof *types; k++) {
         unsigned where; for (where = 0; where < 2; where++) {
             Buf x = { 0 }; maktabasauti_result_t r; size_t fr; voc_begin(&x);
@@ -337,10 +338,10 @@ static void test_unsupported_blocks(void) {
             free(x.b);
         }
     }
-    {   /* ADPCM (kodek != 0) */
-        Buf x = { 0 }; maktabasauti_result_t r; size_t fr; voc_begin(&x); voc_hdr(&x, 1, 6); b8(&x, 156); b8(&x, 1); rbytes(&x, 4); b8(&x, 0);
-        try_open_decode(x.b, x.n, 1, &r, &fr, out, 4096); CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE, "ADPCM must be E_UNSUPPORTED_FEATURE (%d)", (int)r);
-        try_open_decode(x.b, x.n, 0, &r, &fr, out, 4096); CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE, "ADPCM (non-seekable) must be E_UNSUPPORTED_FEATURE (%d)", (int)r);
+    {   /* nieznany kodek w bloku 1 */
+        Buf x = { 0 }; maktabasauti_result_t r; size_t fr; voc_begin(&x); voc_hdr(&x, 1, 6); b8(&x, 156); b8(&x, 4); rbytes(&x, 4); b8(&x, 0);
+        try_open_decode(x.b, x.n, 1, &r, &fr, out, 4096); CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE, "codec 4 in block 1 must be E_UNSUPPORTED_FEATURE (%d)", (int)r);
+        try_open_decode(x.b, x.n, 0, &r, &fr, out, 4096); CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE, "codec 4 (non-seekable) must be E_UNSUPPORTED_FEATURE (%d)", (int)r);
         free(x.b);
     }
     {   /* inna czestotliwosc w srodku */
@@ -494,6 +495,12 @@ static void test_block_matrix(void) {
         }
         if (term) b8(&x, 0);
         snprintf(what, sizeof what, "VOC block case %u", id);
+        if (id == 3 || id == 42 || id == 71) {                       /* ADPCM i otwarte powtorzenie: dawny adapter odrzuca, modul gra (wynik sprawdza test_adpcm / test_repeat) */
+            static float out[256]; maktabasauti_result_t r; size_t fr;
+            CHECK(!old_accepts(x.b, x.n), "%s: the old adapter must reject", what);
+            try_open_decode(x.b, x.n, 1, &r, &fr, out, 256); CHECK(r == MAKTABASAUTI_OK && fr == (id == 3 ? 19u : id == 42 ? 15u : 8u), "%s: %d, %zu frames", what, (int)r, fr);
+            free(x.b); continue;
+        }
         agree_voc(x.b, x.n, what);
         free(x.b);
     }
@@ -580,6 +587,177 @@ static void test_hostile_random(void) {
     }
 }
 
+/* ---- Creative ADPCM: model niezalezny od modulu (jawne tablice zmian dla kazdej skali) ---- */
+static const int M4[4][8] = { { 0, 1, 2, 3, 4, 5, 6, 7 }, { 1, 3, 5, 7, 9, 11, 13, 15 }, { 2, 6, 10, 14, 18, 22, 26, 30 }, { 4, 12, 20, 28, 36, 44, 52, 60 } };
+static const int M3[5][4] = { { 0, 1, 2, 3 }, { 1, 3, 5, 7 }, { 2, 6, 10, 14 }, { 4, 12, 20, 28 }, { 8, 24, 40, 56 } };
+static const int M2[6][2] = { { 0, 1 }, { 1, 3 }, { 2, 6 }, { 4, 12 }, { 8, 24 }, { 16, 48 } };
+typedef struct { int v, s; } Model;
+typedef struct { float *p; size_t n, cap; } Pcm;
+static void ppush(Pcm *o, int v) { if (o->n == o->cap) { o->cap = o->cap * 2 + 256; o->p = (float *)realloc(o->p, o->cap * sizeof(float)); } o->p[o->n++] = ((float)v - 128.0f) / 128.0f; }
+static void model_code(Model *m, unsigned codec, unsigned c, Pcm *o) {
+    int d, neg, mag;
+    if (codec == 1) { neg = c >> 3; mag = c & 7; d = M4[m->s][mag]; } else if (codec == 2) { neg = c >> 2; mag = c & 3; d = M3[m->s][mag]; } else { neg = c >> 1; mag = c & 1; d = M2[m->s][mag]; }
+    m->v += neg ? -d : d; if (m->v < 0) m->v = 0; if (m->v > 255) m->v = 255;
+    if (mag == 0) { if (m->s) m->s--; }
+    else if (codec == 1) { if (mag >= 5 && m->s < 3) m->s++; } else if (codec == 2) { if (mag == 3 && m->s < 4) m->s++; } else if (m->s < 5) m->s++;
+    ppush(o, m->v);
+}
+static void model_data(Model *m, unsigned codec, const uint8_t *b, size_t n, int start, Pcm *o) {
+    size_t i = 0;
+    if (start) { m->v = b[0]; m->s = 0; ppush(o, m->v); i = 1; }
+    for (; i < n; i++) {
+        if (codec == 1) { model_code(m, 1, b[i] / 16u, o); model_code(m, 1, b[i] % 16u, o); }
+        else if (codec == 2) { model_code(m, 2, b[i] / 32u, o); model_code(m, 2, (b[i] / 4u) % 8u, o); model_code(m, 2, (b[i] % 4u) / 2u * 4u + b[i] % 2u, o); }
+        else { model_code(m, 3, b[i] / 64u, o); model_code(m, 3, (b[i] / 16u) % 4u, o); model_code(m, 3, (b[i] / 4u) % 4u, o); model_code(m, 3, b[i] % 4u, o); }
+    }
+}
+/* caly plik w obu trybach, potem seek i WOULD_BLOCK w kazdym wywolaniu wejscia */
+static void check_pcm(const Buf *x, const Pcm *e, const char *what, int streamable, int lossless) {
+    int mode; long at; float *out = (float *)malloc((e->n + 64) * sizeof(float)); uint64_t act; size_t got;
+    for (mode = 0; mode < 6; mode++) {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r; maktabasauti_stream_info_t info; int i; const int seekable = !(mode & 1);
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x->b; s.n = x->n; s.seekable = seekable; s.size_known = seekable; s.max_chunk = mode < 2 ? 0 : mode < 4 ? 1 : 7; s.block_mode = mode > 3 ? 3 : 0; s.rng = 99u + (uint32_t)mode;
+        r = open_src(&s, &m, &d);
+        if (!seekable && !streamable) { CHECK(r == MAKTABASAUTI_OK || r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE, "%s: streaming open %d", what, (int)r); if (d) { r = drain(d, out, 1, e->n + 64, 50, &got); CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE && same(out, e->p, got), "%s: a repeat in a stream: %d", what, (int)r); maktabasauti_decoder_close(d); } CHECK(!m.live, "leak"); continue; }
+        CHECK(r == MAKTABASAUTI_OK, "%s mode %d: open %d", what, mode, (int)r); if (r != MAKTABASAUTI_OK) continue;
+        info.struct_size = sizeof info; (void)maktabasauti_decoder_get_info(d, &info);
+        CHECK(!(info.flags & MAKTABASAUTI_STREAM_LOSSLESS) == !lossless && !strcmp(info.codec_name, lossless ? "pcm" : "creative-adpcm") && (!seekable || info.total_frames == e->n), "%s mode %d: info (%llu vs %zu frames)", what, mode, (unsigned long long)info.total_frames, e->n);
+        s.armed = 1; r = drain(d, out, 1, e->n + 64, 37 + (size_t)mode * 50, &got);
+        CHECK(r == MAKTABASAUTI_EOF && got == e->n && same(out, e->p, got), "%s mode %d: end %d, %zu/%zu frames or PCM differs", what, mode, (int)r, got, e->n);
+        for (i = 0; seekable && i < 120; i++) {
+            const uint64_t t = i < 3 ? (uint64_t)i : rnd() % (e->n + 1); size_t want = 1 + rnd() % 90; if (want > e->n - t) want = (size_t)(e->n - t);
+            r = maktabasauti_decoder_seek(d, t, MAKTABASAUTI_SEEK_EXACT, &act); CHECK(r == MAKTABASAUTI_OK && act == t, "%s seek %d", what, (int)r);
+            if (want) { r = drain(d, out, 1, want, 41, &got); CHECK(r == MAKTABASAUTI_OK && got == want && same(out, e->p + t, got), "%s mode %d: after a seek to %llu: %d, %zu/%zu", what, mode, (unsigned long long)t, (int)r, got, want); }
+        }
+        maktabasauti_decoder_close(d); CHECK(!m.live && !m.bad, "%s mode %d: leak", what, mode);
+    }
+    for (at = 1; at <= 30; at++) {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x->b; s.n = x->n; s.seekable = !streamable || (at & 1); s.size_known = s.seekable; s.max_chunk = 11; s.block_mode = 1; s.block_at = at;
+        r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "%s block %ld: open %d", what, at, (int)r); if (r != MAKTABASAUTI_OK) continue;
+        if (s.seekable) (void)maktabasauti_decoder_seek(d, e->n / 2, MAKTABASAUTI_SEEK_EXACT, &act);
+        s.armed = 1; s.calls = 0; r = drain(d, out, 1, e->n + 64, 19, &got);
+        { const size_t t = s.seekable ? e->n / 2 : 0; CHECK(r == MAKTABASAUTI_EOF && got == e->n - t && same(out, e->p + t, got), "%s block %ld: %d, %zu frames", what, at, (int)r, got); }
+        maktabasauti_decoder_close(d); CHECK(!m.live, "leak");
+    }
+    free(out);
+}
+static void hand(unsigned codec, const uint8_t *b, size_t n, const int *e, size_t ne) {
+    Buf x = { 0 }; Pcm p = { 0 }; size_t i; char w[40]; voc_begin(&x); voc_hdr(&x, 1, (uint32_t)(2 + n)); b8(&x, 156); b8(&x, codec); bput(&x, b, n); b8(&x, 0);
+    for (i = 0; i < ne; i++) ppush(&p, e[i]);
+    snprintf(w, sizeof w, "by hand, codec %u", codec); check_pcm(&x, &p, w, 1, 0); free(x.b); free(p.p);
+}
+static void test_adpcm(void) {
+    unsigned codec, kind, k;
+    {   /* policzone recznie z opisu kodu: 100; +5 (skala 1); -11 (2); +30 (3); -60 (3); +4 (2); -2 (1) */
+        static const uint8_t b4[] = { 100, 0x5d, 0x7f, 0x08 }; static const int e4[] = { 100, 105, 94, 124, 64, 68, 66 };
+        /* 128; +3 (1), -7 (2), ostatni kod 2-bitowy 3 = -1 przy skali 2 = -6 (2); +14 (3), +28 (4), 0: +8 (3) */
+        static const uint8_t b3[] = { 128, 0x7f, 0x6c }; static const int e3[] = { 128, 131, 124, 118, 132, 160, 168 };
+        /* 10; +1 (1), -3 (2), +6 (3), -12 -> 2; potem +24 (5), +48 (5), -16 (4), +8 (3) */
+        static const uint8_t b2[] = { 10, 0x77, 0x58 }; static const int e2[] = { 10, 11, 8, 14, 2, 26, 74, 58, 66 };
+        hand(1, b4, sizeof b4, e4, 7); hand(2, b3, sizeof b3, e3, 7); hand(3, b2, sizeof b2, e2, 9);
+    }
+    for (codec = 1; codec <= 3; codec++) for (kind = 0; kind < 3; kind++) for (k = 0; k < 4; k++) {       /* naglowek: blok 1, 8+1, 9; ciag dalszy, cisza, znacznik, PCM, nowy poczatek */
+        Buf x = { 0 }; Pcm e = { 0 }; Model m = { 0, 0 }; unsigned i; char w[60]; voc_begin(&x);
+        for (i = 0; i < 9; i++) {
+            const unsigned what = i == 0 ? 0u : rnd() % 7u; const size_t n = 1 + rnd() % 400; size_t at, j;
+            if (what == 0) {
+                if (kind == 0) { voc_hdr(&x, 1, (uint32_t)(2 + n)); b8(&x, 156); b8(&x, codec); }
+                else if (kind == 1) { vt8(&x, 4, 65536u - 25600u, codec, 0); voc_hdr(&x, 1, (uint32_t)(2 + n)); b8(&x, 7); b8(&x, 0); }
+                else { voc_hdr(&x, 9, (uint32_t)(12 + n)); l32(&x, 10000); b8(&x, codec == 1 ? 4 : codec == 2 ? 3 : 2); b8(&x, 1); l16(&x, codec); l32(&x, 0); }
+                at = x.n; rbytes(&x, n); model_data(&m, codec, x.b + at, n, 1, &e);
+            } else if (what < 4) { voc_hdr(&x, 2, (uint32_t)n); at = x.n; rbytes(&x, n); model_data(&m, codec, x.b + at, n, 0, &e); }
+            else if (what == 4) { vt3(&x, 3, (unsigned)n - 1, 156); for (j = 0; j < n; j++) ppush(&e, 128); }
+            else if (what == 5) vt5(&x, 5);
+            else { voc_hdr(&x, 1, (uint32_t)(2 + n)); b8(&x, 156); b8(&x, 0); at = x.n; rbytes(&x, n); for (j = 0; j < n; j++) ppush(&e, x.b[at + j]); i = 0; }       /* po PCM blok 2 znaczy PCM: zaraz nowy poczatek ADPCM */
+            if (what == 6 && e.n > 20000) break;
+            if (what == 6) { const size_t n2 = 3 + rnd() % 50; voc_hdr(&x, 1, (uint32_t)(2 + n2)); b8(&x, 156); b8(&x, codec); at = x.n; rbytes(&x, n2); model_data(&m, codec, x.b + at, n2, 1, &e); i = 4; }
+        }
+        b8(&x, 0); snprintf(w, sizeof w, "adpcm codec %u header %u #%u", codec, kind, k); check_pcm(&x, &e, w, 1, 0);
+        free(x.b); free(e.p);
+    }
+    for (codec = 1; codec <= 3; codec++) {                                                                  /* ucięcie: dokladnie tyle probek, ile daja obecne bajty */
+        size_t cut; Buf x = { 0 }; static float out[400]; voc_begin(&x); voc_hdr(&x, 1, 42); b8(&x, 156); b8(&x, codec); rbytes(&x, 40);
+        for (cut = 33; cut <= x.n; cut++) {
+            int sk; for (sk = 0; sk < 2; sk++) {
+                Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r; size_t got = 0; Pcm e = { 0 }; Model md = { 0, 0 };
+                memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x.b; s.n = cut; s.seekable = sk; s.size_known = sk; model_data(&md, codec, x.b + 32, cut - 32, 1, &e);
+                r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "codec %u cut %zu: open %d", codec, cut, (int)r); if (!d) { free(e.p); continue; }
+                r = drain(d, out, 1, 400, 9, &got); CHECK(got == e.n && same(out, e.p, got) && r == (cut == x.n ? MAKTABASAUTI_EOF : MAKTABASAUTI_E_TRUNCATED), "codec %u cut %zu: %d, %zu/%zu frames", codec, cut, (int)r, got, e.n);
+                maktabasauti_decoder_close(d); CHECK(!m.live, "leak"); free(e.p);
+            }
+        }
+        free(x.b);
+    }
+    for (k = 0; k < 6; k++) {                                                                               /* odrzucane: stereo, zla liczba bitow w bloku 9, kodek 4 w bloku 8 */
+        Buf x = { 0 }; static float out[64]; maktabasauti_result_t r; size_t fr; voc_begin(&x);
+        if (k == 0) { vt8(&x, 4, 62536, 1, 1); vt1(&x, 156, 0, 8); } else if (k == 1) vt9(&x, 20, 10000, 4, 2, 1, 8); else if (k == 2) vt9(&x, 20, 10000, 8, 1, 1, 8);
+        else if (k == 3) vt9(&x, 20, 10000, 3, 1, 3, 8); else if (k == 4) { vt8(&x, 4, 62536, 4, 0); vt1(&x, 156, 0, 8); } else vt9(&x, 20, 10000, 2, 1, 2, 8);
+        b8(&x, 0); try_open_decode(x.b, x.n, (int)(k & 1), &r, &fr, out, 64); CHECK(r != MAKTABASAUTI_OK, "adpcm variant %u must be rejected", k); free(x.b);
+    }
+}
+static void test_mixed(void) {       /* blok 2 ciagnie kodek ostatniego bloku danych: po PCM znaczy PCM, po ADPCM znaczy ADPCM (bloki 1 i 9) */
+    unsigned kind;
+    for (kind = 0; kind < 2; kind++) {
+        Buf x = { 0 }; Pcm e = { 0 }; Model m = { 0, 0 }; size_t at, j; voc_begin(&x);
+        voc_hdr(&x, 1, 12); b8(&x, 156); b8(&x, 1); at = x.n; rbytes(&x, 10); model_data(&m, 1, x.b + at, 10, 1, &e);
+        if (kind) vt9(&x, 32, 10000, 8, 1, 0, 20); else vt1(&x, 156, 0, 20);
+        for (j = 0; j < 20; j++) ppush(&e, x.b[x.n - 20 + j]);
+        vt2(&x, 30); for (j = 0; j < 30; j++) ppush(&e, x.b[x.n - 30 + j]);
+        b8(&x, 0); check_pcm(&x, &e, kind ? "ADPCM, PCM (block 9), continuation" : "ADPCM, PCM (block 1), continuation", 1, 0); free(x.b); free(e.p);
+    }
+}
+static void test_repeat(void) {
+    static const unsigned counts[] = { 0, 1, 2, 7, 300, 0xffff }; unsigned c, adp;
+    for (adp = 0; adp < 2; adp++) for (c = 0; c < 6; c++) {
+        Buf x = { 0 }; Pcm e = { 0 }; Model m = { 0, 0 }; unsigned t; size_t a1, a2, j; char w[40]; const unsigned times = counts[c] == 0xffff ? 1u : counts[c] + 1u; voc_begin(&x);
+        voc_hdr(&x, 1, 22); b8(&x, 156); b8(&x, adp); a1 = x.n; rbytes(&x, 20);
+        if (adp) model_data(&m, 1, x.b + a1, 20, 1, &e); else for (j = 0; j < 20; j++) ppush(&e, x.b[a1 + j]);
+        voc_hdr(&x, 6, 2); l16(&x, counts[c]); vt2(&x, 15); a2 = x.n - 15; vt3(&x, 3, 4, 156); vt4(&x, 2); voc_hdr(&x, 7, 0);
+        for (t = 0; t < times; t++) { if (adp) model_data(&m, 1, x.b + a2, 15, 0, &e); else for (j = 0; j < 15; j++) ppush(&e, x.b[a2 + j]); for (j = 0; j < 5; j++) ppush(&e, 128); }
+        vt2(&x, 9); if (adp) model_data(&m, 1, x.b + x.n - 9, 9, 0, &e); else for (j = 0; j < 9; j++) ppush(&e, x.b[x.n - 9 + j]);
+        b8(&x, 0); snprintf(w, sizeof w, "repeat %u%s", counts[c], adp ? " adpcm" : ""); check_pcm(&x, &e, w, times == 1, !adp); free(x.b); free(e.p);
+    }
+    for (c = 0; c < 11; c++) {
+        /* 0: dwie petle po kolei; 1: petla bez konca bloku; 2: pusta petla; 3: 65535 razy = za duzo czesci przy dwoch blokach... 4: tuz pod limitem; 5: zagniezdzona; 6: blok 7 z trescia; 7: blok 6 za dlugi; 8: dwa otwarcia, jedno zamkniecie;
+         * 9: petla obejmuje pierwszy blok audio; 10: blok 8 z kodekiem 4, potem blok 9 */
+        Buf x = { 0 }; static float out[200000]; maktabasauti_result_t r; size_t fr, want = 0; voc_begin(&x);
+        if (c == 9) { voc_hdr(&x, 6, 2); l16(&x, 2); }
+        vt1(&x, 156, 0, 1);
+        if (c == 0) { voc_hdr(&x, 6, 2); l16(&x, 1); vt2(&x, 3); voc_hdr(&x, 7, 0); voc_hdr(&x, 6, 2); l16(&x, 2); vt2(&x, 5); voc_hdr(&x, 7, 0); want = 1 + 6 + 15; }
+        if (c == 1) { voc_hdr(&x, 6, 2); l16(&x, 9); vt2(&x, 3); want = 4; }
+        if (c == 2) { voc_hdr(&x, 6, 2); l16(&x, 60000); vt5(&x, 3); voc_hdr(&x, 7, 0); want = 1; }
+        if (c == 3 || c == 4) { voc_hdr(&x, 6, 2); l16(&x, c == 3 ? 65534 : 65533); vt2(&x, 1); vt3(&x, 3, 0, 156); if (c == 3) vt2(&x, 1); voc_hdr(&x, 7, 0); want = c == 3 ? 0 : 1 + 2 * 65534; }
+        if (c == 5) { voc_hdr(&x, 6, 2); l16(&x, 1); voc_hdr(&x, 6, 2); l16(&x, 1); vt2(&x, 1); voc_hdr(&x, 7, 0); voc_hdr(&x, 7, 0); }
+        if (c == 6) { voc_hdr(&x, 6, 2); l16(&x, 1); vt2(&x, 1); voc_hdr(&x, 7, 1); b8(&x, 0); }
+        if (c == 7) { voc_hdr(&x, 6, 3); l16(&x, 1); b8(&x, 0); voc_hdr(&x, 7, 0); }
+        if (c == 8) { voc_hdr(&x, 6, 2); l16(&x, 1); voc_hdr(&x, 6, 2); l16(&x, 1); vt2(&x, 1); voc_hdr(&x, 7, 0); }
+        if (c == 9) { voc_hdr(&x, 7, 0); want = 3; }
+        if (c == 10) { vt8(&x, 4, 62536, 4, 0); vt9(&x, 16, 10000, 8, 1, 0, 4); }
+        if (c == 9) { try_open_decode(x.b, x.n, 0, &r, &fr, out, 200000); CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE, "a repeat around the first block needs a seekable input (%d)", (int)r); }
+        b8(&x, 0); try_open_decode(x.b, x.n, 1, &r, &fr, out, 200000);
+        if (want) CHECK(r == MAKTABASAUTI_OK && fr == want, "repeat case %u: %d, %zu/%zu frames", c, (int)r, fr, want); else CHECK(r != MAKTABASAUTI_OK, "repeat case %u must be rejected", c);
+        free(x.b);
+    }
+}
+/* to samo nagranie w trzech kompresjach (fate-suite FFmpeg, creative/BBC_*BIT.VOC): kazde musi byc bliskie pozostalym */
+static void test_real(void) {
+    const char *dir = getenv("VOC_BBC"); static float pcm[3][200000]; size_t n[3] = { 0, 0, 0 }; unsigned k, j;
+    if (!dir) return;
+    for (k = 0; k < 3; k++) {
+        char path[600]; FILE *f; static uint8_t b[1 << 17]; size_t len; maktabasauti_result_t r; snprintf(path, sizeof path, "%s/BBC_%uBIT.VOC", dir, 4 - k);
+        f = fopen(path, "rb"); CHECK(f != NULL, "%s", path); if (!f) return;
+        len = fread(b, 1, sizeof b, f); fclose(f); try_open_decode(b, len, 1, &r, &n[k], pcm[k], 200000); CHECK(r == MAKTABASAUTI_OK && n[k] > 1000, "%s: %d", path, (int)r);
+    }
+    for (k = 0; k < 3; k++) for (j = k + 1; j < 3; j++) {
+        const size_t len = n[k] < n[j] ? n[k] : n[j]; size_t i; double a = 0, b = 0, ab = 0, e = 0;
+        for (i = 0; i < len; i++) { a += pcm[k][i] * pcm[k][i]; b += pcm[j][i] * pcm[j][i]; ab += pcm[k][i] * pcm[j][i]; e += (pcm[k][i] - pcm[j][i]) * (pcm[k][i] - pcm[j][i]); }
+        printf("BBC %u vs %u bit: %zu / %zu frames, correlation %.4f, level ratio %.3f, SNR %.1f dB\n", 4 - k, 4 - j, n[k], n[j], ab / sqrt(a * b), sqrt(b / a), 10 * log10(a / e));
+        /* zmierzone: 0,95 / 0,87 / 0,91 (2 bity sa z natury najgorsze); kazdy sprawdzony sasiedni wariant progow i skal daje najwyzej 0,57 */
+        CHECK(ab / sqrt(a * b) > 0.85 && sqrt(b / a) > 0.85 && sqrt(b / a) < 1.15, "the same recording must come out alike");
+    }
+}
+
 int main(void) {
     static Voc cases[24]; static char names[24][48]; size_t nc = 0, i; unsigned mode, term, k;
     for (mode = 0; mode < 4; mode++) for (term = 0; term < 2; term++) for (k = 0; k < 3; k++) {
@@ -600,7 +778,7 @@ int main(void) {
         test_mutations(c, names[i], 80);
         free(ref.pcm);
     }
-    test_block_matrix(); test_block_limit(); test_parts(); test_unsupported_blocks(); test_memory(); test_hostile_random();
+    test_block_matrix(); test_block_limit(); test_parts(); test_unsupported_blocks(); test_adpcm(); test_mixed(); test_repeat(); test_real(); test_memory(); test_hostile_random();
     for (i = 0; i < nc; i++) free(cases[i].b);
     printf("VOC streaming: %s (%d failures)\n", g_failures ? "FAIL" : "PASS", g_failures);
     return g_failures ? 1 : 0;
